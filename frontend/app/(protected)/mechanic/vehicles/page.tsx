@@ -15,6 +15,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { useMechanicVehicles } from "@/features/mechanic/api/mechanicApi";
+import { EmptySectorHUD } from "@/components/ui/EmptySectorHUD";
 
 export default function MechanicVehiclesPage() {
   const { data: vehicles = [], isLoading, error } = useMechanicVehicles();
@@ -98,9 +99,18 @@ export default function MechanicVehiclesPage() {
 
       {/* Vehicle Grid */}
       {filteredVehicles.length === 0 ? (
-        <div className="flex h-48 flex-col items-center justify-center gap-2 border border-slate-800 bg-slate-surface text-slate-500 font-mono text-xs">
-          <Car size={24} />
-          <p>No vehicles found matching current search or filter criteria.</p>
+        <div className="border border-slate-800 bg-slate-surface">
+          <EmptySectorHUD
+            title="No Fleet Chassis Located"
+            description="No active chassis or test cars match the specified health status and search filter."
+            sectorTag="GARAGE FLEET EMPTY"
+            filterActive={Boolean(search || filterHealth !== "all")}
+            onClearFilter={() => {
+              setSearch("");
+              setFilterHealth("all");
+            }}
+            clearFilterLabel="Reset Fleet Filters"
+          />
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import axiosInstance from "@/lib/axios";
 import { FastF1LoadingSkeleton } from "@/components/race-engineer/FastF1LoadingSkeleton";
+import { CircuitUplinkHUD } from "@/components/ui/CircuitUplinkHUD";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -212,11 +213,13 @@ export default function RaceStrategiesPage() {
     queryFn: () => fetchPlanningReference(selectedRound!, selectedSeason || undefined),
     enabled: isModalOpen && selectedRound !== null,
     staleTime: 5 * 60_000,
-    onSuccess: (data) => {
-      // Pre-fill total laps from planning reference when round is first selected
-      if (data.default_total_laps) setTotalLaps(data.default_total_laps);
-    },
   });
+
+  useEffect(() => {
+    if (planningRef?.default_total_laps) {
+      setTotalLaps(planningRef.default_total_laps);
+    }
+  }, [planningRef?.default_total_laps]);
 
   const { data: comparisonData, isLoading: loadingComparison, isError: isErrorComparison } =
     useQuery<StrategyComparisonResponse>({
@@ -338,6 +341,14 @@ export default function RaceStrategiesPage() {
 
   return (
     <div className="space-y-6">
+      {/* ── Circuit Telemetry Uplink Banner ── */}
+      <CircuitUplinkHUD
+        circuitName="STRATEGY TELEMETRY HUB"
+        seasonYear={2024}
+        sessionCode="PRE-RACE SIMULATION"
+        onRefresh={() => queryClient.invalidateQueries({ queryKey: ["strategies"] })}
+      />
+
       {/* Top Banner */}
       <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border border-slate-800 bg-slate-surface p-5 border-l-2 border-l-cyan-400">
         <div>

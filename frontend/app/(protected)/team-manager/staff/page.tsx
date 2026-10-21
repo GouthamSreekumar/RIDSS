@@ -18,6 +18,7 @@ import {
   useUpdateTeamStaffMember,
   type StaffMemberItem,
 } from "@/features/team-manager/api/teamManagerApi";
+import { EmptySectorHUD } from "@/components/ui/EmptySectorHUD";
 
 // ── Helper to format Tenure from team_since date ─────────────────────────────
 function formatTenure(teamSince?: string | null): { dateStr: string; text: string } {
@@ -487,9 +488,18 @@ export default function TeamStaffDirectoryPage() {
           <span>Failed to load team staff directory. Please try again.</span>
         </div>
       ) : filteredStaff.length === 0 ? (
-        <div className="flex h-44 flex-col items-center justify-center gap-2 border border-slate-800 bg-slate-surface text-slate-500 font-mono text-xs">
-          <AlertCircle size={20} />
-          <p>No team staff members found matching your search filters.</p>
+        <div className="border border-slate-800 bg-slate-surface">
+          <EmptySectorHUD
+            title="No Staff Records Matched"
+            description="No personnel in the current roster matched the selected role filter or search criteria."
+            sectorTag="ROSTER QUERY NULL"
+            filterActive={Boolean(searchQuery || roleFilter !== "all")}
+            onClearFilter={() => {
+              setSearchQuery("");
+              setRoleFilter("all");
+            }}
+            clearFilterLabel="Reset Staff Filters"
+          />
         </div>
       ) : (
         <div className="border border-slate-800 bg-slate-surface border-l-2 border-l-cyan-500 overflow-x-auto">

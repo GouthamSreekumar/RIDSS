@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, Suspense } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
@@ -24,6 +24,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import axiosInstance from "@/lib/axios";
 import { FastF1LoadingSkeleton } from "@/components/race-engineer/FastF1LoadingSkeleton";
 import { SavedComparisonsList } from "@/components/race-engineer/SavedComparisonsManager";
+import { CircuitUplinkHUD } from "@/components/ui/CircuitUplinkHUD";
 
 interface DriverResult {
   driver_code: string;
@@ -578,7 +579,7 @@ function SessionLapChart({
   );
 }
 
-export default function TelemetryOverviewPage() {
+function TelemetryOverviewPageContent() {
   const searchParams = useSearchParams();
   const initialSeason = searchParams.get("season") ? parseInt(searchParams.get("season")!) || 2024 : 2024;
   const initialCircuit = searchParams.get("circuit") || "Bahrain";
@@ -632,6 +633,14 @@ export default function TelemetryOverviewPage() {
 
   return (
     <div className="space-y-6 font-sans">
+      {/* ── Circuit Telemetry Uplink Banner ── */}
+      <CircuitUplinkHUD
+        circuitName={circuit ? `${circuit.replace(/_/g, " ").toUpperCase()} GP` : "CIRCUIT TELEMETRY HUB"}
+        seasonYear={season}
+        sessionCode={sessionType.toUpperCase()}
+        onRefresh={() => refetch()}
+      />
+
       {/* ── Page Header & Selection Controls ── */}
       <div className="border border-slate-800 bg-slate-surface p-5 border-l-2 border-l-cyan-400">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-5 border-b border-slate-800/80 pb-4">
@@ -1030,5 +1039,19 @@ export default function TelemetryOverviewPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function TelemetryOverviewPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex h-64 items-center justify-center font-mono text-xs text-slate-500">
+          Loading telemetry session…
+        </div>
+      }
+    >
+      <TelemetryOverviewPageContent />
+    </Suspense>
   );
 }

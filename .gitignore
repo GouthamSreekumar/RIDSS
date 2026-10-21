@@ -43,6 +43,7 @@ coverage.xml
 *.cover
 test reports/
 backend/scripts/generate_*_test_pdf.py
+selenium_tests/
 
 # Type Checkers & Linters
 .mypy_cache/

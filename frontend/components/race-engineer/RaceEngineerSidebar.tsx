@@ -21,6 +21,7 @@ import { useState } from "react";
 import { fetchMe, logoutUser } from "@/features/auth/api/authApi";
 import { useQuery } from "@tanstack/react-query";
 import { NotificationIndicator } from "@/components/notifications/NotificationIndicator";
+import { CircuitUplinkHUD } from "@/components/ui/CircuitUplinkHUD";
 
 const NAV_ITEMS = [
   { href: "/race-engineer", label: "Dashboard", icon: LayoutDashboard, exact: true },
@@ -96,6 +97,11 @@ export function RaceEngineerSidebar() {
           );
         })}
       </nav>
+
+      {/* ── Telemetry Uplink Heartbeat Widget ── */}
+      <div className="px-3 pb-1">
+        <CircuitUplinkHUD variant="compact" />
+      </div>
 
       {/* ── User Profile + Logout ── */}
       <div className="border-t border-slate-800 p-3 bg-slate-900/60">

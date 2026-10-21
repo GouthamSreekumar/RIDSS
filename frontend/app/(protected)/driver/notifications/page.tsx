@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import axiosInstance from "@/lib/axios";
 import { FastF1LoadingSkeleton } from "@/components/race-engineer/FastF1LoadingSkeleton";
+import { EmptySectorHUD } from "@/components/ui/EmptySectorHUD";
 
 interface NotificationItem {
   notification_id: string;
@@ -128,8 +129,12 @@ export default function DriverNotificationsPage() {
       {/* Notification List */}
       <div className="space-y-3">
         {(notifications || []).length === 0 ? (
-          <div className="border border-slate-800 bg-slate-surface p-12 text-center text-xs font-mono text-slate-400">
-            No notifications found in your cockpit feed.
+          <div className="border border-slate-800 bg-slate-surface">
+            <EmptySectorHUD
+              title="Cockpit Alert Feed Clear"
+              description="No engineering notices, vehicle assignments, or performance reports are currently queued for your driver telemetry profile."
+              sectorTag="COCKPIT STANDBY"
+            />
           </div>
         ) : (
           (notifications || []).map((notif) => {

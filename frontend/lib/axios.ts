@@ -49,14 +49,16 @@ apiClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
 apiClient.interceptors.response.use(
   (response) => response,
   (error: AxiosError) => {
+    const isAuthCheck = error.config?.url?.includes("/auth/me");
     if (
       error.response?.status === 401 &&
+      !isAuthCheck &&
       typeof window !== "undefined" &&
-      !window.location.pathname.startsWith("/login")
+      !window.location.pathname.startsWith("/login") &&
+      !window.location.pathname.startsWith("/access-denied")
     ) {
-      // Session expired — redirect to login without leaking current URL as a
-      // query param (avoids open redirect risks on the login page).
-      window.location.replace("/login");
+      // Session expired on protected API call — trigger pit-wall in-place re-auth modal
+      window.dispatchEvent(new CustomEvent("ridss:session-expired"));
     }
     return Promise.reject(error);
   }

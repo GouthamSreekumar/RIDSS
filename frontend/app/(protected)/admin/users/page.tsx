@@ -19,6 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { useState } from "react";
+import { EmptySectorHUD } from "@/components/ui/EmptySectorHUD";
 import {
   bulkUpdateUserStatus,
   createUser,
@@ -565,10 +566,22 @@ export default function UsersPage() {
             <Activity size={20} className="animate-pulse text-ferrari-red" />
           </div>
         ) : users.length === 0 ? (
-          <div className="flex h-48 flex-col items-center justify-center text-slate-600 gap-2">
-            <AlertCircle size={20} />
-            <p className="text-sm">No users found.</p>
-          </div>
+          <EmptySectorHUD
+            title={search || roleFilter || statusFilter ? "No Users Match Current Filters" : "No Users Registered in System"}
+            description={
+              search || roleFilter || statusFilter
+                ? "Your search query or role filter returned zero user accounts. Reset filters to view all team personnel."
+                : "The user registry is currently empty. Click 'Add User' above to register the first system account."
+            }
+            filterActive={Boolean(search || roleFilter || statusFilter)}
+            onClearFilter={() => {
+              setSearch("");
+              setRoleFilter("");
+              setStatusFilter("");
+            }}
+            clearFilterLabel="Reset Search & Filters"
+            sectorTag="USER REGISTRY // STANDBY"
+          />
         ) : (
           <table className="w-full">
             <thead>
