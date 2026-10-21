@@ -18,6 +18,7 @@ from app.models.user import User, UserStatus
 from app.schemas.user import BulkUserStatusUpdate, UserCreate, UserResponse, UserStatusUpdate, UserUpdate
 
 from app.services.audit import log_audit_event
+from app.services.team_service import get_team
 
 router = APIRouter(prefix="/users", tags=["users"])
 admin_users_router = APIRouter(prefix="/admin/users", tags=["admin-users"])
@@ -69,21 +70,19 @@ async def create_user(
             detail=f"Role with ID '{user_in.role_id}' does not exist.",
         )
 
-    # Verify team exists if provided
-    if user_in.team_id:
-        team_res = await db.execute(select(Team).where(Team.team_id == user_in.team_id))
-        if not team_res.scalar_one_or_none():
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Team with ID '{user_in.team_id}' does not exist.",
-            )
+    # Single-team architecture: Server sets team_id to the single team for every
+    # non-Administrator role and leaves it null for Administrators. Client team_id is ignored.
+    assigned_team_id: Optional[str] = None
+    if role.role_name != "Administrator":
+        single_team = await get_team(db)
+        assigned_team_id = single_team.team_id
 
     new_user = User(
         full_name=user_in.full_name,
         email=user_in.email,
         password_hash=hash_password(user_in.password),
         role_id=user_in.role_id,
-        team_id=user_in.team_id,
+        team_id=assigned_team_id,
         status=UserStatus.ACTIVE.value,
     )
     db.add(new_user)
@@ -213,8 +212,16 @@ async def update_user(
         user.full_name = user_in.full_name
     if user_in.role_id is not None:
         user.role_id = user_in.role_id
-    if user_in.team_id is not None:
-        user.team_id = user_in.team_id
+        # Synchronize team_id according to role: Administrator has null, all others belong to the single team
+        target_role_res = await db.execute(select(Role).where(Role.role_id == user.role_id))
+        target_role = target_role_res.scalar_one_or_none()
+        if target_role:
+            if target_role.role_name == "Administrator":
+                user.team_id = None
+            else:
+                single_team = await get_team(db)
+                user.team_id = single_team.team_id
+
     if user_in.status is not None:
         user.status = user_in.status
 

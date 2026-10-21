@@ -101,10 +101,11 @@ async def get_race_engineer_dashboard(
 ) -> RaceEngineerDashboard:
     team_id = _ensure_engineer_team(current_user)
 
-    # Fetch Team Name
+    # Fetch Team Name & FastF1 match identifier
     team_res = await db.execute(select(Team).where(Team.team_id == team_id))
     team = team_res.scalar_one_or_none()
     team_name = team.team_name if team else "My Team"
+    fastf1_match_name = team.fastf1_team_name if team and team.fastf1_team_name else "Oracle Red Bull Racing"
 
     seasons = telemetry_provider.get_seasons()
     target_season = season if season and season in seasons else 2024
@@ -116,12 +117,13 @@ async def get_race_engineer_dashboard(
         circuit_name = events[-1].get("event_name") or events[-1].get("location") or "Bahrain"
 
     # Resolve drivers for this team per session using shared telemetry service
+    # FastF1 telemetry filtering uses fastf1_team_name, never the editable display name
     try:
         overview = telemetry_provider.get_session_overview(
             season=target_season,
             circuit_name=circuit_name,
             session_type="Race",
-            team_name=team_name,
+            team_name=fastf1_match_name,
         )
     except Exception as exc:
         logger.warning("Failed to fetch session overview for dashboard: %s", exc)

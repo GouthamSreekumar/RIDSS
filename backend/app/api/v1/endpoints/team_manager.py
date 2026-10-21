@@ -1051,10 +1051,11 @@ async def get_team_manager_calendar(
 ) -> TeamManagerCalendarResponse:
     team_id = _ensure_manager_team(current_user)
 
-    # Fetch Team Name
+    # Fetch Team Name & FastF1 filtering identifier
     team_res = await db.execute(select(Team).where(Team.team_id == team_id))
     team = team_res.scalar_one_or_none()
     team_name = team.team_name if team else "My Team"
+    fastf1_match_name = team.fastf1_team_name if team and team.fastf1_team_name else "Oracle Red Bull Racing"
 
     # Get dynamic available seasons
     available_seasons = telemetry_provider.get_seasons()
@@ -1063,7 +1064,8 @@ async def get_team_manager_calendar(
     if not target_season or target_season not in available_seasons:
         target_season = available_seasons[-1] if available_seasons else datetime.now(timezone.utc).year
 
-    events_raw = await telemetry_provider.get_season_calendar_events(target_season, team_name=team_name)
+    # FastF1 telemetry filtering uses fastf1_team_name, never the editable display name
+    events_raw = await telemetry_provider.get_season_calendar_events(target_season, team_name=fastf1_match_name)
 
     events: List[RaceCalendarEvent] = []
     for ev in events_raw:
@@ -1112,10 +1114,11 @@ async def get_season_comparison(
 ) -> SeasonComparisonResponse:
     team_id = _ensure_manager_team(current_user)
 
-    # Fetch Team Name
+    # Fetch Team Name & FastF1 filtering identifier
     team_res = await db.execute(select(Team).where(Team.team_id == team_id))
     team = team_res.scalar_one_or_none()
     team_name = team.team_name if team else "My Team"
+    fastf1_match_name = team.fastf1_team_name if team and team.fastf1_team_name else "Oracle Red Bull Racing"
 
     available_seasons = telemetry_provider.get_seasons()
 
@@ -1135,8 +1138,9 @@ async def get_season_comparison(
         else:
             target_b = target_a - 1
 
-    events_a_raw = await telemetry_provider.get_season_calendar_events(target_a, team_name=team_name)
-    events_b_raw = await telemetry_provider.get_season_calendar_events(target_b, team_name=team_name)
+    # FastF1 telemetry filtering uses fastf1_team_name, never the editable display name
+    events_a_raw = await telemetry_provider.get_season_calendar_events(target_a, team_name=fastf1_match_name)
+    events_b_raw = await telemetry_provider.get_season_calendar_events(target_b, team_name=fastf1_match_name)
 
     stats_a = _compute_season_stats(target_a, events_a_raw)
     stats_b = _compute_season_stats(target_b, events_b_raw)

@@ -31,12 +31,18 @@ export interface UserUpdate {
 }
 
 export interface Team {
-  team_id: string; team_name: string;
+  team_id: string; team_name: string; fastf1_team_name?: string;
   principal: string | null; headquarters: string | null;
 }
 export interface TeamDetail extends Team { members: User[]; }
-export interface TeamCreate { team_name: string; principal?: string; headquarters?: string; }
-export interface TeamUpdate { team_name?: string; principal?: string; headquarters?: string; }
+export interface TeamProfile extends Team {
+  fastf1_team_name: string;
+  member_counts_by_role: Record<string, number>;
+  total_members: number;
+}
+export interface TeamProfileUpdate {
+  team_name?: string; principal?: string; headquarters?: string; fastf1_team_name?: string;
+}
 
 export interface Role { role_id: string; role_name: string; description?: string; }
 export interface Permission {
@@ -119,39 +125,14 @@ export const bulkUpdateUserStatus = async (userIds: string[], status: "active" |
 };
 
 
-// ── Teams ─────────────────────────────────────────────────────────────────────
-
-export const fetchTeams = async (): Promise<Team[]> => {
-  const { data } = await apiClient.get<Team[]>("/api/v1/teams");
+// ── Single-Team Profile ────────────────────────────────────────────────────────
+export const fetchAdminTeamProfile = async (): Promise<TeamProfile> => {
+  const { data } = await apiClient.get<TeamProfile>("/api/v1/admin/team");
   return data;
 };
 
-export const fetchTeamDetail = async (teamId: string): Promise<TeamDetail> => {
-  const { data } = await apiClient.get<TeamDetail>(`/api/v1/teams/${teamId}`);
-  return data;
-};
-
-export const createTeam = async (payload: TeamCreate): Promise<Team> => {
-  const { data } = await apiClient.post<Team>("/api/v1/teams", payload);
-  return data;
-};
-
-export const updateTeam = async (teamId: string, payload: TeamUpdate): Promise<Team> => {
-  const { data } = await apiClient.put<Team>(`/api/v1/teams/${teamId}`, payload);
-  return data;
-};
-
-export const deleteTeam = async (teamId: string): Promise<void> => {
-  await apiClient.delete(`/api/v1/teams/${teamId}`);
-};
-
-export const assignTeamMember = async (teamId: string, userId: string): Promise<TeamDetail> => {
-  const { data } = await apiClient.post<TeamDetail>(`/api/v1/teams/${teamId}/members`, { user_id: userId });
-  return data;
-};
-
-export const removeTeamMember = async (teamId: string, userId: string): Promise<TeamDetail> => {
-  const { data } = await apiClient.delete<TeamDetail>(`/api/v1/teams/${teamId}/members/${userId}`);
+export const updateAdminTeamProfile = async (payload: TeamProfileUpdate): Promise<TeamProfile> => {
+  const { data } = await apiClient.patch<TeamProfile>("/api/v1/admin/team", payload);
   return data;
 };
 

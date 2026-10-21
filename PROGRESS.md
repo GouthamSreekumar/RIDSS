@@ -145,6 +145,17 @@ Last updated: 2026-08-16
 - [x] Old reports preserved and labelled as earlier model
 - [x] Downstream consumers verified (pit window, comparison, historical)
 
+## Single-Team Reconciliation
+- [x] Audit: team row count, null team_id users, how FastF1 team name is sourced
+- [x] Team.singleton constraint + fastf1_team_name column (idempotent migration)
+- [x] Non-admin users backfilled to the single team
+- [x] FastF1 filtering uses fastf1_team_name, never the display name
+- [x] Admin Team Profile page replaces Team Management (create/list/delete removed)
+- [x] Team dropdown / assign-team removed; server assigns team on user creation
+- [x] teams:create / teams:delete permissions removed
+- [x] Multi-team wording and hardcoded team names removed
+- [x] Verified: rename does not break driver matching; other modules unaffected
+
 
 
 

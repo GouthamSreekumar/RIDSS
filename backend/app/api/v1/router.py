@@ -28,6 +28,7 @@ router.include_router(users.router)
 router.include_router(users.admin_users_router)
 
 router.include_router(teams.router)
+router.include_router(teams.admin_team_router)
 router.include_router(roles.roles_router)
 router.include_router(roles.admin_roles_router)
 router.include_router(roles.permissions_router)

@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   Activity,
   AlertCircle,
+  CheckCircle2,
   Clock,
   Edit2,
   Filter,
@@ -88,12 +89,25 @@ function EditStaffTenureModal({
 }) {
   const [teamSince, setTeamSince] = useState(staffMember.team_since ?? "");
   const [fullName, setFullName] = useState(staffMember.full_name);
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [err, setErr] = useState("");
+
+  const isNameValid = fullName.trim().length >= 2;
+  const isDateValid = !teamSince || new Date(teamSince) <= new Date();
 
   const updateMutation = useUpdateTeamStaffMember();
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setTouched({ fullName: true, teamSince: true });
+    if (!isNameValid) {
+      setErr("Full name must be at least 2 characters.");
+      return;
+    }
+    if (!isDateValid) {
+      setErr("Team join date cannot be in the future.");
+      return;
+    }
     setErr("");
 
     updateMutation.mutate(
@@ -101,7 +115,7 @@ function EditStaffTenureModal({
         userId: staffMember.user_id,
         payload: {
           team_since: teamSince || null,
-          full_name: fullName,
+          full_name: fullName.trim(),
         },
       },
       {
@@ -115,8 +129,6 @@ function EditStaffTenureModal({
     );
   };
 
-  const inputCls =
-    "w-full border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100 font-mono focus:outline-none focus:border-cyan-500 transition-colors";
   const labelCls = "mb-1 block text-xs font-semibold text-slate-400";
 
   return (
@@ -144,40 +156,81 @@ function EditStaffTenureModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 p-5 font-sans">
+        <form onSubmit={handleSubmit} className="space-y-4 p-5 font-sans" noValidate>
           <div>
-            <label className={labelCls}>Full Name</label>
+            <div className="flex items-center justify-between mb-1">
+              <label className={labelCls}>Full Name</label>
+              {isNameValid && (
+                <span className="flex items-center gap-1 text-[11px] font-mono text-success-green">
+                  <CheckCircle2 size={12} /> Valid
+                </span>
+              )}
+            </div>
             <input
               type="text"
-              className={inputCls}
+              className={`w-full border bg-slate-900 px-3 py-2 text-xs text-slate-100 font-mono focus:outline-none transition-colors ${
+                touched.fullName && !isNameValid
+                  ? "border-amber-500 bg-amber-950/20"
+                  : isNameValid
+                  ? "border-emerald-600/60 bg-emerald-950/10 focus:border-emerald-500"
+                  : "border-slate-700 focus:border-cyan-500"
+              }`}
               value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
+              onBlur={() => setTouched(t => ({ ...t, fullName: true }))}
+              onChange={(e) => {
+                setTouched(t => ({ ...t, fullName: true }));
+                setFullName(e.target.value);
+              }}
               required
             />
+            {touched.fullName && !isNameValid && (
+              <p className="mt-1 flex items-center gap-1 text-xs text-amber-400 font-mono">
+                <AlertCircle size={12} /> Full name must be at least 2 characters.
+              </p>
+            )}
           </div>
 
           <div>
             <div className="flex items-center justify-between mb-1">
               <label className={labelCls}>Team Join Date (team_since)</label>
-              {teamSince && (
-                <button
-                  type="button"
-                  onClick={() => setTeamSince("")}
-                  className="text-[11px] text-slate-500 hover:text-red-400 font-mono transition-colors"
-                >
-                  Clear date
-                </button>
-              )}
+              <div className="flex items-center gap-2">
+                {teamSince && isDateValid && (
+                  <span className="flex items-center gap-1 text-[11px] font-mono text-success-green">
+                    <CheckCircle2 size={12} /> Valid
+                  </span>
+                )}
+                {teamSince && (
+                  <button
+                    type="button"
+                    onClick={() => setTeamSince("")}
+                    className="text-[11px] text-slate-500 hover:text-red-400 font-mono transition-colors"
+                  >
+                    Clear date
+                  </button>
+                )}
+              </div>
             </div>
             <input
               type="date"
-              className={inputCls}
+              className={`w-full border bg-slate-900 px-3 py-2 text-xs text-slate-100 font-mono focus:outline-none transition-colors ${
+                !isDateValid
+                  ? "border-amber-500 bg-amber-950/20"
+                  : teamSince && isDateValid
+                  ? "border-emerald-600/60 bg-emerald-950/10 focus:border-emerald-500"
+                  : "border-slate-700 focus:border-cyan-500"
+              }`}
               value={teamSince}
               onChange={(e) => setTeamSince(e.target.value)}
             />
-            <p className="mt-1 text-[11px] text-slate-500 font-mono">
-              Sets "On team since [date]" tenure displayed across staff directory and team views.
-            </p>
+            {!isDateValid ? (
+              <p className="mt-1 flex items-center gap-1 text-xs text-amber-400 font-mono">
+                <AlertCircle size={12} /> Join date cannot be in the future.
+              </p>
+            ) : (
+              <p className="mt-1 text-[11px] text-slate-500 font-mono">
+                Sets "On team since [date]" tenure displayed across staff directory and team views.
+              </p>
+            )}
           </div>
 
           <div>

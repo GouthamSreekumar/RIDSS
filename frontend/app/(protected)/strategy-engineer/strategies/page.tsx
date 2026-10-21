@@ -769,32 +769,66 @@ export default function RaceStrategiesPage() {
 
                 {/* Plan title */}
                 <div>
-                  <label className="block text-slate-400 mb-1">Plan title</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-slate-400">Plan title</label>
+                    {formTitle.trim().length >= 3 && (
+                      <span className="flex items-center gap-1 text-[10px] text-success-green font-mono">
+                        <CheckCircle2 size={11} /> Valid
+                      </span>
+                    )}
+                  </div>
                   <input
                     type="text"
                     value={formTitle}
                     onChange={(e) => setFormTitle(e.target.value)}
                     placeholder="e.g. 2-Stop Medium–Hard–Soft"
-                    className="w-full border border-slate-800 bg-slate-950 px-3 py-2 text-slate-100 focus:border-cyan-400 focus:outline-none font-sans"
+                    className={`w-full border bg-slate-950 px-3 py-2 text-slate-100 focus:outline-none font-sans text-xs transition-colors ${
+                      formTitle.length > 0 && formTitle.trim().length < 3
+                        ? "border-amber-500 bg-amber-950/20"
+                        : formTitle.trim().length >= 3
+                        ? "border-emerald-600/60 bg-emerald-950/10 focus:border-emerald-500"
+                        : "border-slate-800 focus:border-cyan-400"
+                    }`}
                   />
+                  {formTitle.length > 0 && formTitle.trim().length < 3 && (
+                    <p className="mt-1 text-[10px] text-amber-400 font-mono flex items-center gap-1">
+                      <AlertCircle size={11} /> Title must be at least 3 characters.
+                    </p>
+                  )}
                 </div>
               </div>
 
               {/* Total laps override */}
-              <div className="flex items-center gap-3 text-[11px]">
-                <label className="text-slate-400">Total race laps:</label>
-                <input
-                  type="number"
-                  value={totalLaps}
-                  onChange={(e) => setTotalLaps(Number(e.target.value))}
-                  min={1}
-                  max={100}
-                  className="w-20 border border-slate-800 bg-slate-950 px-2 py-1 text-slate-100 text-xs"
-                />
-                {planningRef && (
-                  <span className="text-slate-500">
-                    (default from most recent {planningRef.circuit_name} edition: {planningRef.default_total_laps} laps)
-                  </span>
+              <div>
+                <div className="flex items-center gap-3 text-[11px]">
+                  <label className="text-slate-400">Total race laps:</label>
+                  <input
+                    type="number"
+                    value={totalLaps}
+                    onChange={(e) => setTotalLaps(Number(e.target.value))}
+                    min={10}
+                    max={100}
+                    className={`w-20 border bg-slate-950 px-2 py-1 text-slate-100 text-xs font-mono transition-colors ${
+                      totalLaps < 10 || totalLaps > 100
+                        ? "border-amber-500 bg-amber-950/20"
+                        : "border-slate-800 focus:border-cyan-400"
+                    }`}
+                  />
+                  {totalLaps >= 10 && totalLaps <= 100 && (
+                    <span className="text-success-green flex items-center gap-1 text-[10px] font-mono">
+                      <CheckCircle2 size={11} /> Valid
+                    </span>
+                  )}
+                  {planningRef && (
+                    <span className="text-slate-500">
+                      (default from most recent {planningRef.circuit_name} edition: {planningRef.default_total_laps} laps)
+                    </span>
+                  )}
+                </div>
+                {(totalLaps < 10 || totalLaps > 100) && (
+                  <p className="mt-1 text-[10px] text-amber-400 font-mono flex items-center gap-1">
+                    <AlertCircle size={11} /> Total laps must be between 10 and 100.
+                  </p>
                 )}
               </div>
 

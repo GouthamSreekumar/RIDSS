@@ -29,26 +29,43 @@ const itemVariants = {
 // ── Subcomponents ──────────────────────────────────────────────────────────────
 
 function StatCard({
-  label, value, icon: Icon, color, subtext,
+  label,
+  value,
+  icon: Icon,
+  iconColor,
+  containerStyle,
+  glowColor,
+  subtext,
+  testId,
 }: {
-  label: string; value: number | string; icon: React.ElementType;
-  color: string; subtext?: string;
+  label: string;
+  value: number | string;
+  icon: React.ElementType;
+  iconColor: string;
+  containerStyle: string;
+  glowColor: string;
+  subtext?: string;
+  testId?: string;
 }) {
   return (
     <motion.div
       variants={itemVariants}
+      data-testid={testId}
       className="relative overflow-hidden rounded-xl border border-slate-800 bg-slate-surface p-6"
     >
       {/* Glow */}
-      <div className={`absolute -top-6 -right-6 h-24 w-24 rounded-full blur-2xl opacity-20 ${color}`} />
+      <div className={`absolute -top-6 -right-6 h-28 w-28 rounded-full blur-2xl opacity-20 ${glowColor}`} />
       <div className="flex items-start justify-between">
         <div>
           <p className="text-xs font-semibold uppercase tracking-widest text-slate-500">{label}</p>
           <p className="mt-2 text-3xl font-bold tabular-nums text-slate-100">{value}</p>
           {subtext && <p className="mt-1 text-xs text-slate-500">{subtext}</p>}
         </div>
-        <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${color} bg-opacity-10 ring-1 ring-current ring-opacity-20`}>
-          <Icon size={20} />
+        <div
+          data-testid={testId ? `${testId}-icon` : undefined}
+          className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border ${containerStyle} shadow-lg transition-transform hover:scale-105`}
+        >
+          <Icon size={24} className={iconColor} />
         </div>
       </div>
     </motion.div>
@@ -130,19 +147,34 @@ export default function AdminOverviewPage() {
       {/* ── Stat Cards ── */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <StatCard
-          label="Total Users" value={data.user_count}
-          icon={Users} color="text-blue-400 bg-blue-400"
+          label="Total Users"
+          value={data.user_count}
+          icon={Users}
+          iconColor="text-blue-400"
+          containerStyle="border-blue-500/30 bg-blue-500/15 text-blue-400 shadow-blue-500/10"
+          glowColor="bg-blue-500"
           subtext="Registered accounts"
+          testId="stat-total-users"
         />
         <StatCard
-          label="Active Teams" value={data.team_count}
-          icon={Trophy} color="text-amber bg-amber"
-          subtext="Race teams configured"
+          label="Active Constructor"
+          value={data.team_count}
+          icon={Trophy}
+          iconColor="text-amber"
+          containerStyle="border-amber/30 bg-amber/15 text-amber shadow-amber/10"
+          glowColor="bg-amber"
+          subtext="Unified constructor identity"
+          testId="stat-active-constructor"
         />
         <StatCard
-          label="Race Events" value={data.active_races_count}
-          icon={Flag} color="text-ferrari-red bg-ferrari-red"
-          subtext="Current season and beyond"
+          label="Race Events"
+          value={data.active_races_count}
+          icon={Flag}
+          iconColor="text-ferrari-red"
+          containerStyle="border-ferrari-red/30 bg-ferrari-red/15 text-ferrari-red shadow-ferrari-red/10"
+          glowColor="bg-ferrari-red"
+          subtext="Current season schedule"
+          testId="stat-race-events"
         />
       </div>
 
@@ -205,7 +237,7 @@ export default function AdminOverviewPage() {
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {[
             { label: "Manage Users",   href: "/admin/users",          icon: Users,         color: "hover:border-blue-500/40 hover:text-blue-400" },
-            { label: "Manage Teams",   href: "/admin/teams",          icon: Trophy,        color: "hover:border-amber/40 hover:text-amber" },
+            { label: "Team Profile",   href: "/admin/teams",          icon: Trophy,        color: "hover:border-amber/40 hover:text-amber" },
             { label: "Roles & Perms",  href: "/admin/roles",          icon: Shield,        color: "hover:border-purple-500/40 hover:text-purple-400" },
             { label: "Race Calendar",  href: "/admin/races",          icon: Flag,          color: "hover:border-ferrari-red/40 hover:text-ferrari-red" },
           ].map(({ label, href, icon: Icon, color }) => (

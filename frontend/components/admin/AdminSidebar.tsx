@@ -29,7 +29,7 @@ const NAV_ITEMS = [
   { href: "/admin",               label: "Overview",          icon: Activity,      exact: true  },
   { href: "/admin/system-health", label: "System Health",     icon: HeartPulse,    exact: false },
   { href: "/admin/users",         label: "User Management",   icon: Users,         exact: false },
-  { href: "/admin/teams",         label: "Teams",             icon: Trophy,        exact: false },
+  { href: "/admin/teams",         label: "Team profile",      icon: Trophy,        exact: false },
   { href: "/admin/roles",         label: "Roles & Permissions", icon: Shield,      exact: false },
   { href: "/admin/races",         label: "Races & Circuits",  icon: Flag,          exact: false },
   { href: "/admin/notifications", label: "Notifications",     icon: Bell,          exact: false },

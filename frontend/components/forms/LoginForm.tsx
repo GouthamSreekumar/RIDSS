@@ -16,7 +16,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { AnimatePresence, motion } from "framer-motion";
-import { AlertCircle, Clock, Eye, EyeOff, Lock, Loader2, Mail } from "lucide-react";
+import { AlertCircle, CheckCircle2, Clock, Eye, EyeOff, Lock, Loader2, Mail } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 
@@ -56,12 +56,18 @@ export function LoginForm() {
   const {
     register,
     handleSubmit,
-    formState: { errors },
+    watch,
+    formState: { errors, touchedFields, dirtyFields },
   } = useForm<LoginPayload>({
     resolver: zodResolver(loginSchema),
-    mode: "onSubmit", // Only validate on submit — don't nag while typing
+    mode: "onChange", // Live validation as user types
     reValidateMode: "onChange",
   });
+
+  const emailValue = watch("email") || "";
+  const passwordValue = watch("password") || "";
+  const isEmailValid = emailValue.length > 0 && !errors.email;
+  const isPasswordValid = passwordValue.length >= 8 && !errors.password;
 
   // Bootstrap CSRF token on mount so Axios interceptor is primed
   useEffect(() => {
@@ -129,12 +135,14 @@ export function LoginForm() {
             aria-invalid={!!errors.email}
             aria-describedby={errors.email ? "email-error" : undefined}
             className={`
-              w-full rounded-lg border bg-graphite-800 py-3 pl-10 pr-4 text-sm text-slate-100
+              w-full rounded-lg border bg-graphite-800 py-3 pl-10 pr-10 text-sm text-slate-100
               placeholder-slate-600 transition-all duration-200
               focus:outline-none focus:ring-2 focus:ring-ferrari-red focus:ring-offset-2
               focus:ring-offset-graphite-900
               ${errors.email
                 ? "border-amber-500/60 bg-amber-500/5"
+                : isEmailValid
+                ? "border-emerald-500/60 bg-emerald-500/5"
                 : "border-slate-700 hover:border-slate-500 focus:border-transparent"
               }
               disabled:cursor-not-allowed disabled:opacity-50
@@ -143,6 +151,14 @@ export function LoginForm() {
             disabled={isDisabled}
             {...register("email")}
           />
+          {isEmailValid && (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 right-3.5 flex items-center text-success-green"
+            >
+              <CheckCircle2 size={16} />
+            </span>
+          )}
         </div>
         <AnimatePresence mode="wait">
           {errors.email?.message && (
@@ -174,12 +190,14 @@ export function LoginForm() {
             aria-invalid={!!errors.password}
             aria-describedby={errors.password ? "password-error" : undefined}
             className={`
-              w-full rounded-lg border bg-graphite-800 py-3 pl-10 pr-12 text-sm text-slate-100
+              w-full rounded-lg border bg-graphite-800 py-3 pl-10 pr-16 text-sm text-slate-100
               placeholder-slate-600 transition-all duration-200
               focus:outline-none focus:ring-2 focus:ring-ferrari-red focus:ring-offset-2
               focus:ring-offset-graphite-900
               ${errors.password
                 ? "border-amber-500/60 bg-amber-500/5"
+                : isPasswordValid
+                ? "border-emerald-500/60 bg-emerald-500/5"
                 : "border-slate-700 hover:border-slate-500 focus:border-transparent"
               }
               disabled:cursor-not-allowed disabled:opacity-50
@@ -188,19 +206,29 @@ export function LoginForm() {
             disabled={isDisabled}
             {...register("password")}
           />
-          <button
-            type="button"
-            aria-label={showPassword ? "Hide password" : "Show password"}
-            onClick={() => setShowPassword((v) => !v)}
-            className="absolute inset-y-0 right-3 flex items-center text-slate-500
-                       transition-colors hover:text-slate-300 focus:outline-none
-                       focus-visible:ring-2 focus-visible:ring-ferrari-red
-                       focus-visible:ring-offset-1 focus-visible:ring-offset-graphite-900
-                       rounded"
-            tabIndex={0}
-          >
-            {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-          </button>
+          <div className="absolute inset-y-0 right-3 flex items-center gap-1.5">
+            {isPasswordValid && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none flex items-center text-success-green"
+              >
+                <CheckCircle2 size={16} />
+              </span>
+            )}
+            <button
+              type="button"
+              aria-label={showPassword ? "Hide password" : "Show password"}
+              onClick={() => setShowPassword((v) => !v)}
+              className="flex items-center text-slate-500
+                         transition-colors hover:text-slate-300 focus:outline-none
+                         focus-visible:ring-2 focus-visible:ring-ferrari-red
+                         focus-visible:ring-offset-1 focus-visible:ring-offset-graphite-900
+                         rounded p-1"
+              tabIndex={0}
+            >
+              {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+            </button>
+          </div>
         </div>
         <AnimatePresence mode="wait">
           {errors.password?.message && (

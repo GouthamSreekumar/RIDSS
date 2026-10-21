@@ -1,327 +1,428 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AnimatePresence, motion } from "framer-motion";
+import { motion } from "framer-motion";
 import {
-  Activity, AlertCircle, Building2, Plus, Trash2, UserMinus, UserPlus, Users, X,
+  Activity,
+  AlertCircle,
+  AlertTriangle,
+  Building2,
+  CheckCircle2,
+  ExternalLink,
+  Info,
+  Radio,
+  Save,
+  Shield,
+  Users,
 } from "lucide-react";
-import { useState } from "react";
+import Link from "next/link";
+import { useEffect, useState } from "react";
 import {
-  assignTeamMember, createTeam, deleteTeam, fetchTeamDetail,
-  fetchTeams, fetchUsers, removeTeamMember,
-  type Team, type TeamCreate, type TeamDetail,
+  fetchAdminTeamProfile,
+  updateAdminTeamProfile,
+  type TeamProfile,
+  type TeamProfileUpdate,
 } from "@/features/admin/api/adminApi";
 
-// ── Team Card ─────────────────────────────────────────────────────────────────
-
-function TeamCard({
-  team, onSelect, onDelete,
-}: {
-  team: Team;
-  onSelect: (t: Team) => void;
-  onDelete: (t: Team) => void;
-}) {
-  return (
-    <motion.div
-      layout
-      initial={{ opacity: 0, y: 12 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.97 }}
-      className="group relative rounded-xl border border-slate-800 bg-slate-surface p-5 transition-all hover:border-slate-700"
-    >
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-amber/10 ring-1 ring-amber/20">
-            <Building2 size={18} className="text-amber" />
-          </div>
-          <div>
-            <p className="font-semibold text-slate-100">{team.team_name}</p>
-            <p className="text-xs text-slate-500">{team.principal ?? "No principal"}</p>
-          </div>
-        </div>
-        <button
-          onClick={() => onDelete(team)}
-          className="opacity-0 group-hover:opacity-100 rounded-md p-1.5 text-slate-600 hover:bg-red-500/10 hover:text-red-400 transition-all"
-        >
-          <Trash2 size={14} />
-        </button>
-      </div>
-      {team.headquarters && (
-        <p className="mt-3 text-xs text-slate-600">{team.headquarters}</p>
-      )}
-      <button
-        onClick={() => onSelect(team)}
-        className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg border border-slate-700/60 py-2 text-xs text-slate-400 transition-all hover:border-amber/40 hover:text-amber"
-      >
-        <Users size={12} /> View Members
-      </button>
-    </motion.div>
-  );
-}
-
-// ── Team Detail Drawer ────────────────────────────────────────────────────────
-
-function TeamDetailDrawer({
-  teamId, onClose,
-}: {
-  teamId: string;
-  onClose: () => void;
-}) {
+export default function TeamProfilePage() {
   const queryClient = useQueryClient();
-  const [selectedUserId, setSelectedUserId] = useState("");
 
-  const { data: detail, isLoading } = useQuery<TeamDetail>({
-    queryKey: ["admin-team-detail", teamId],
-    queryFn: () => fetchTeamDetail(teamId),
+  const { data: profile, isLoading, error: fetchError } = useQuery<TeamProfile>({
+    queryKey: ["admin-team-profile"],
+    queryFn: fetchAdminTeamProfile,
   });
 
-  const { data: allUsers = [] } = useQuery({
-    queryKey: ["admin-users"],
-    queryFn: () => fetchUsers(),
+  const [form, setForm] = useState<TeamProfileUpdate>({
+    team_name: "",
+    principal: "",
+    headquarters: "",
+    fastf1_team_name: "",
   });
 
-  const assignMutation = useMutation({
-    mutationFn: () => assignTeamMember(teamId, selectedUserId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["admin-team-detail", teamId] });
-      queryClient.invalidateQueries({ queryKey: ["admin-users"] });
-      setSelectedUserId("");
+  const [saveSuccess, setSaveSuccess] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (profile) {
+      setForm({
+        team_name: profile.team_name || "",
+        principal: profile.principal || "",
+        headquarters: profile.headquarters || "",
+        fastf1_team_name: profile.fastf1_team_name || "",
+      });
+    }
+  }, [profile]);
+
+  const updateMutation = useMutation({
+    mutationFn: (payload: TeamProfileUpdate) => updateAdminTeamProfile(payload),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(["admin-team-profile"], updated);
+      queryClient.invalidateQueries({ queryKey: ["admin-dashboard"] });
+      setSaveSuccess(true);
+      setErrorMessage(null);
+      setTimeout(() => setSaveSuccess(false), 4000);
+    },
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    onError: (err: any) => {
+      const msg = err.response?.data?.detail ?? "Failed to update team profile.";
+      setErrorMessage(typeof msg === "string" ? msg : JSON.stringify(msg));
+      setSaveSuccess(false);
     },
   });
 
-  const removeMutation = useMutation({
-    mutationFn: (userId: string) => removeTeamMember(teamId, userId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["admin-team-detail", teamId] });
-      queryClient.invalidateQueries({ queryKey: ["admin-users"] });
-    },
-  });
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMessage(null);
 
-  const memberIds = new Set(detail?.members.map(m => m.user_id) ?? []);
-  const availableUsers = allUsers.filter(u => !memberIds.has(u.user_id));
+    if (!form.team_name || !form.team_name.trim()) {
+      setErrorMessage("Team name cannot be empty.");
+      return;
+    }
+    if (!form.fastf1_team_name || !form.fastf1_team_name.trim()) {
+      setErrorMessage("FastF1 match string cannot be empty.");
+      return;
+    }
+
+    updateMutation.mutate({
+      team_name: form.team_name.trim(),
+      principal: form.principal?.trim() || undefined,
+      headquarters: form.headquarters?.trim() || undefined,
+      fastf1_team_name: form.fastf1_team_name.trim(),
+    });
+  };
+
+  const inputCls =
+    "w-full rounded-lg border border-slate-700 bg-graphite-800 px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-ferrari-red focus:border-transparent transition-all";
+  const labelCls = "mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-400";
+
+  if (isLoading) {
+    return (
+      <div className="flex h-96 items-center justify-center">
+        <Activity size={32} className="animate-pulse text-ferrari-red" />
+      </div>
+    );
+  }
+
+  if (fetchError || !profile) {
+    return (
+      <div className="rounded-xl border border-red-500/20 bg-red-500/10 p-6 text-center text-red-400">
+        <AlertCircle size={32} className="mx-auto mb-2 text-red-500" />
+        <h2 className="text-lg font-bold">Failed to load team profile</h2>
+        <p className="mt-1 text-sm text-slate-400">
+          Make sure your administrator account has active session privileges.
+        </p>
+      </div>
+    );
+  }
+
+  const roleOrder = [
+    "Driver",
+    "Race Engineer",
+    "Strategy Engineer",
+    "Mechanic",
+    "Team Manager",
+  ];
 
   return (
     <motion.div
-      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 flex items-center justify-end bg-black/50 backdrop-blur-sm"
-      onClick={onClose}
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      className="space-y-6"
     >
-      <motion.div
-        initial={{ x: "100%" }} animate={{ x: 0 }} exit={{ x: "100%" }}
-        transition={{ type: "spring", damping: 30, stiffness: 300 }}
-        className="h-full w-full max-w-md overflow-y-auto border-l border-slate-800 bg-slate-surface shadow-2xl"
-        onClick={e => e.stopPropagation()}
-      >
-        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-800 bg-slate-surface px-6 py-4">
-          <div>
-            <p className="font-bold text-slate-100">{detail?.team_name ?? "Team"}</p>
-            <p className="text-xs text-slate-500">{(detail?.members?.length ?? 0)} members</p>
-          </div>
-          <button onClick={onClose} className="text-slate-500 hover:text-slate-300 transition-colors">
-            <X size={18} />
-          </button>
+      {/* ── Page Header ── */}
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-100">Team Profile & Operations</h1>
+          <p className="mt-1 text-sm text-slate-400">
+            Configure constructor identity, FastF1 telemetry link identifier, and view active crew distribution.
+          </p>
+        </div>
+        <div className="flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-surface px-3 py-1.5 text-xs font-medium text-slate-300">
+          <Shield size={14} className="text-amber" />
+          <span>Single-Team Enforced</span>
+        </div>
+      </div>
+
+      {/* ── Info Notice ── */}
+      <div className="flex items-start gap-3 rounded-xl border border-blue-500/20 bg-blue-500/5 p-4 text-xs text-blue-300">
+        <Info size={16} className="mt-0.5 shrink-0 text-blue-400" />
+        <p className="leading-relaxed">
+          RIDSS operates in a unified single-constructor architecture. All operational personnel (Drivers, Engineers,
+          Mechanics, Team Managers) belong to this constructor. User accounts with operational roles are automatically assigned here.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        {/* ── Left 2 Cols: Editable Form ── */}
+        <div className="space-y-6 lg:col-span-2">
+          <form onSubmit={handleSubmit} className="space-y-6">
+            {/* Identity Card */}
+            <div className="rounded-xl border border-slate-800 bg-slate-surface p-6 shadow-sm">
+              <div className="mb-5 flex items-center gap-2.5 border-b border-slate-800 pb-4">
+                <Building2 size={18} className="text-ferrari-red" />
+                <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-200">
+                  Constructor Identity
+                </h2>
+              </div>
+
+              <div className="space-y-4">
+                <div>
+                  <div className="flex items-center justify-between">
+                    <label htmlFor="team_name" className={labelCls}>
+                      Team Display Name <span className="text-ferrari-red">*</span>
+                    </label>
+                    {form.team_name && form.team_name.trim().length >= 2 && (
+                      <span className="flex items-center gap-1 text-[11px] font-medium text-success-green">
+                        <CheckCircle2 size={12} /> Valid
+                      </span>
+                    )}
+                  </div>
+                  <input
+                    id="team_name"
+                    type="text"
+                    className={`w-full rounded-lg border bg-graphite-800 px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-600 focus:outline-none transition-all ${
+                      form.team_name && form.team_name.trim().length < 2
+                        ? "border-amber-500/60 bg-amber-500/5 focus:border-amber-500 focus:ring-1 focus:ring-amber-500"
+                        : form.team_name && form.team_name.trim().length >= 2
+                        ? "border-emerald-500/60 bg-emerald-500/5 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
+                        : "border-slate-700 hover:border-slate-500 focus:border-ferrari-red focus:ring-1 focus:ring-ferrari-red"
+                    }`}
+                    placeholder="e.g. Oracle Red Bull Racing"
+                    value={form.team_name}
+                    onChange={(e) => setForm((prev) => ({ ...prev, team_name: e.target.value }))}
+                    required
+                  />
+                  {form.team_name && form.team_name.trim().length < 2 ? (
+                    <p className="mt-1 flex items-center gap-1 text-xs text-amber-400">
+                      <AlertCircle size={12} /> Team name must be at least 2 characters.
+                    </p>
+                  ) : (
+                    <p className="mt-1 text-[11px] text-slate-500">
+                      The primary constructor name displayed on headers, HUD telemetry, and reports.
+                    </p>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <label htmlFor="principal" className={labelCls}>
+                        Team Principal
+                      </label>
+                      {form.principal && form.principal.trim().length >= 2 && (
+                        <span className="flex items-center gap-1 text-[11px] font-medium text-success-green">
+                          <CheckCircle2 size={12} /> Valid
+                        </span>
+                      )}
+                    </div>
+                    <input
+                      id="principal"
+                      type="text"
+                      className={`w-full rounded-lg border bg-graphite-800 px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-600 focus:outline-none transition-all ${
+                        form.principal && form.principal.trim().length < 2
+                          ? "border-amber-500/60 bg-amber-500/5 focus:border-amber-500"
+                          : form.principal && form.principal.trim().length >= 2
+                          ? "border-emerald-500/60 bg-emerald-500/5 focus:border-emerald-500"
+                          : "border-slate-700 hover:border-slate-500 focus:border-ferrari-red focus:ring-1 focus:ring-ferrari-red"
+                      }`}
+                      placeholder="e.g. Christian Horner"
+                      value={form.principal ?? ""}
+                      onChange={(e) => setForm((prev) => ({ ...prev, principal: e.target.value }))}
+                    />
+                    {form.principal && form.principal.trim().length < 2 && (
+                      <p className="mt-1 text-xs text-amber-400 flex items-center gap-1">
+                        <AlertCircle size={12} /> Principal name must be at least 2 characters if provided.
+                      </p>
+                    )}
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <label htmlFor="headquarters" className={labelCls}>
+                        Headquarters
+                      </label>
+                      {form.headquarters && form.headquarters.trim().length >= 2 && (
+                        <span className="flex items-center gap-1 text-[11px] font-medium text-success-green">
+                          <CheckCircle2 size={12} /> Valid
+                        </span>
+                      )}
+                    </div>
+                    <input
+                      id="headquarters"
+                      type="text"
+                      className={`w-full rounded-lg border bg-graphite-800 px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-600 focus:outline-none transition-all ${
+                        form.headquarters && form.headquarters.trim().length < 2
+                          ? "border-amber-500/60 bg-amber-500/5 focus:border-amber-500"
+                          : form.headquarters && form.headquarters.trim().length >= 2
+                          ? "border-emerald-500/60 bg-emerald-500/5 focus:border-emerald-500"
+                          : "border-slate-700 hover:border-slate-500 focus:border-ferrari-red focus:ring-1 focus:ring-ferrari-red"
+                      }`}
+                      placeholder="e.g. Milton Keynes, United Kingdom"
+                      value={form.headquarters ?? ""}
+                      onChange={(e) => setForm((prev) => ({ ...prev, headquarters: e.target.value }))}
+                    />
+                    {form.headquarters && form.headquarters.trim().length < 2 && (
+                      <p className="mt-1 text-xs text-amber-400 flex items-center gap-1">
+                        <AlertCircle size={12} /> Headquarters must be at least 2 characters if provided.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* FastF1 Decoupled Identity Card */}
+            <div className="rounded-xl border border-slate-800 bg-slate-surface p-6 shadow-sm">
+              <div className="mb-5 flex items-center gap-2.5 border-b border-slate-800 pb-4">
+                <Radio size={18} className="text-cyan-400" />
+                <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-200">
+                  FastF1 Telemetry & Roster Match String
+                </h2>
+              </div>
+
+              <div className="space-y-3">
+                <div>
+                  <div className="flex items-center justify-between">
+                    <label htmlFor="fastf1_team_name" className={labelCls}>
+                      FastF1 Constructor Identifier <span className="text-ferrari-red">*</span>
+                    </label>
+                    {form.fastf1_team_name && form.fastf1_team_name.trim().length >= 2 && (
+                      <span className="flex items-center gap-1 text-[11px] font-medium text-success-green">
+                        <CheckCircle2 size={12} /> Valid Match Key
+                      </span>
+                    )}
+                  </div>
+                  <input
+                    id="fastf1_team_name"
+                    type="text"
+                    className={`w-full rounded-lg border bg-graphite-800 px-3.5 py-2.5 text-sm font-mono text-slate-100 placeholder-slate-600 focus:outline-none transition-all ${
+                      form.fastf1_team_name && form.fastf1_team_name.trim().length < 2
+                        ? "border-amber-500/60 bg-amber-500/5 focus:border-amber-500 focus:ring-1 focus:ring-amber-500"
+                        : form.fastf1_team_name && form.fastf1_team_name.trim().length >= 2
+                        ? "border-emerald-500/60 bg-emerald-500/5 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
+                        : "border-slate-700 hover:border-slate-500 focus:border-ferrari-red focus:ring-1 focus:ring-ferrari-red"
+                    }`}
+                    placeholder="e.g. Oracle Red Bull Racing or Red Bull Racing"
+                    value={form.fastf1_team_name}
+                    onChange={(e) => setForm((prev) => ({ ...prev, fastf1_team_name: e.target.value }))}
+                    required
+                  />
+                  {form.fastf1_team_name && form.fastf1_team_name.trim().length < 2 && (
+                    <p className="mt-1 flex items-center gap-1 text-xs text-amber-400">
+                      <AlertCircle size={12} /> FastF1 identifier cannot be blank or whitespace.
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex items-start gap-2.5 rounded-lg border border-amber/30 bg-amber/5 p-3.5 text-xs text-amber/90">
+                  <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber" />
+                  <p className="leading-relaxed">
+                    <strong>Critical:</strong> Driver matching, FastF1 session queries, and telemetry filtering depend on this exact identifier.
+                    Must match official FastF1 constructor records. Changing this affects live telemetry sync and historical session comparisons.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Status alerts */}
+            {saveSuccess && (
+              <motion.div
+                initial={{ opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="flex items-center gap-2 rounded-lg border border-emerald-500/20 bg-emerald-500/10 p-3 text-xs font-medium text-emerald-400"
+              >
+                <CheckCircle2 size={16} /> Team profile updated successfully. Audit log recorded.
+              </motion.div>
+            )}
+
+            {errorMessage && (
+              <motion.div
+                initial={{ opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="flex items-center gap-2 rounded-lg border border-red-500/20 bg-red-500/10 p-3 text-xs font-medium text-red-400"
+              >
+                <AlertCircle size={16} /> {errorMessage}
+              </motion.div>
+            )}
+
+            {/* Submit Bar */}
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <button
+                type="submit"
+                disabled={updateMutation.isPending}
+                className="flex items-center gap-2 rounded-lg bg-ferrari-red px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-ferrari-red/20 transition-all hover:bg-ferrari-red/90 disabled:opacity-50"
+              >
+                {updateMutation.isPending ? (
+                  <>
+                    <Activity size={16} className="animate-spin" /> Saving...
+                  </>
+                ) : (
+                  <>
+                    <Save size={16} /> Save Team Profile
+                  </>
+                )}
+              </button>
+            </div>
+          </form>
         </div>
 
-        <div className="p-6 space-y-6">
-          {/* Assign member */}
-          <div>
-            <p className="mb-2 text-xs font-semibold uppercase tracking-widest text-slate-500">Assign Member</p>
-            <div className="flex gap-2">
-              <select
-                className="flex-1 rounded-lg border border-slate-700 bg-graphite-800 px-3 py-2 text-sm text-slate-300 focus:outline-none focus:ring-2 focus:ring-ferrari-red"
-                value={selectedUserId}
-                onChange={e => setSelectedUserId(e.target.value)}
+        {/* ── Right Col: Read-Only Operational Crew Summary ── */}
+        <div className="space-y-6">
+          <div className="rounded-xl border border-slate-800 bg-slate-surface p-6 shadow-sm">
+            <div className="mb-4 flex items-center justify-between border-b border-slate-800 pb-3">
+              <div className="flex items-center gap-2">
+                <Users size={18} className="text-amber" />
+                <h3 className="text-sm font-semibold uppercase tracking-wider text-slate-200">
+                  Active Crew Allocation
+                </h3>
+              </div>
+              <span className="rounded-full bg-slate-800 px-2.5 py-0.5 text-xs font-semibold text-slate-300">
+                Total: {profile.total_members}
+              </span>
+            </div>
+
+            <p className="mb-4 text-xs text-slate-400">
+              Operational crew automatically assigned to this constructor:
+            </p>
+
+            <div className="divide-y divide-slate-800/60 rounded-lg border border-slate-800 bg-graphite-900/40">
+              {roleOrder.map((roleName) => {
+                const count = profile.member_counts_by_role?.[roleName] ?? 0;
+                return (
+                  <div key={roleName} className="flex items-center justify-between px-3.5 py-2.5 text-xs">
+                    <span className="font-medium text-slate-300">{roleName}</span>
+                    <span
+                      className={`rounded px-2 py-0.5 font-mono text-[11px] font-semibold ${
+                        count > 0 ? "bg-slate-800 text-slate-200" : "bg-slate-900 text-slate-600"
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="mt-5 border-t border-slate-800/80 pt-4">
+              <Link
+                href="/admin/users"
+                className="flex items-center justify-center gap-2 rounded-lg border border-slate-700/80 bg-slate-800/40 py-2 text-xs font-medium text-slate-300 transition-colors hover:border-slate-600 hover:text-white"
               >
-                <option value="">Select user…</option>
-                {availableUsers.map(u => (
-                  <option key={u.user_id} value={u.user_id}>{u.full_name} ({u.role?.role_name})</option>
-                ))}
-              </select>
-              <button
-                onClick={() => assignMutation.mutate()}
-                disabled={!selectedUserId || assignMutation.isPending}
-                className="flex items-center gap-1.5 rounded-lg bg-ferrari-red px-3 py-2 text-xs font-semibold text-white hover:bg-ferrari-red/90 disabled:opacity-50 transition-all"
-              >
-                <UserPlus size={13} /> Assign
-              </button>
+                <span>Manage Users & Roster</span>
+                <ExternalLink size={12} />
+              </Link>
             </div>
           </div>
 
-          {/* Members list */}
-          <div>
-            <p className="mb-3 text-xs font-semibold uppercase tracking-widest text-slate-500">Current Members</p>
-            {isLoading ? (
-              <div className="flex h-24 items-center justify-center">
-                <Activity size={16} className="animate-pulse text-ferrari-red" />
-              </div>
-            ) : (detail?.members ?? []).length === 0 ? (
-              <p className="text-center text-sm text-slate-600 py-8">No members assigned.</p>
-            ) : (
-              <div className="space-y-2">
-                {(detail?.members ?? []).map(member => (
-                  <div key={member.user_id} className="flex items-center justify-between rounded-lg bg-graphite-800 px-4 py-3">
-                    <div>
-                      <p className="text-sm font-medium text-slate-100">{member.full_name}</p>
-                      <p className="text-xs text-slate-500">{member.role?.role_name ?? "—"}</p>
-                    </div>
-                    <button
-                      onClick={() => removeMutation.mutate(member.user_id)}
-                      disabled={removeMutation.isPending}
-                      className="rounded-md p-1.5 text-slate-600 hover:bg-red-500/10 hover:text-red-400 transition-all disabled:opacity-40"
-                    >
-                      <UserMinus size={14} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
+          <div className="rounded-xl border border-slate-800/80 bg-graphite-900/60 p-4 text-[11px] text-slate-500">
+            <span className="font-semibold text-slate-400">System Architecture Note:</span>
+            <p className="mt-1 leading-relaxed">
+              Platform administrators operate without team scoping (<code className="text-slate-400">team_id = NULL</code>)
+              to maintain system oversight, while all racing telemetry and vehicle data are isolated to the active constructor.
+            </p>
           </div>
         </div>
-      </motion.div>
-    </motion.div>
-  );
-}
-
-// ── Create Team Modal ──────────────────────────────────────────────────────────
-
-function CreateTeamModal({ onClose }: { onClose: () => void }) {
-  const queryClient = useQueryClient();
-  const [form, setForm] = useState<TeamCreate>({ team_name: "", principal: "", headquarters: "" });
-  const [err, setErr] = useState("");
-
-  const mutation = useMutation({
-    mutationFn: createTeam,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["admin-teams"] });
-      queryClient.invalidateQueries({ queryKey: ["admin-dashboard"] });
-      onClose();
-    },
-    onError: (e: Error & { response?: { data?: { detail?: string } } }) => {
-      setErr(e.response?.data?.detail ?? "Failed to create team.");
-    },
-  });
-
-  const inputCls = "w-full rounded-lg border border-slate-700 bg-graphite-800 px-3 py-2.5 text-sm text-slate-100 placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-ferrari-red focus:border-transparent transition-all";
-  const labelCls = "mb-1.5 block text-xs font-semibold uppercase tracking-widest text-slate-500";
-
-  return (
-    <motion.div
-      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
-    >
-      <motion.div
-        initial={{ scale: 0.95, y: 16 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.95, y: 16 }}
-        className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-surface shadow-2xl"
-      >
-        <div className="flex items-center justify-between border-b border-slate-800 px-6 py-4">
-          <h2 className="text-sm font-bold text-slate-100">Create New Team</h2>
-          <button onClick={onClose} className="text-slate-500 hover:text-slate-300 transition-colors"><X size={18} /></button>
-        </div>
-        <form onSubmit={e => { e.preventDefault(); mutation.mutate(form); }} className="space-y-4 p-6">
-          <div>
-            <label className={labelCls}>Team Name</label>
-            <input className={inputCls} placeholder="e.g. Scuderia Ferrari" value={form.team_name}
-              onChange={e => setForm(f => ({ ...f, team_name: e.target.value }))} required />
-          </div>
-          <div>
-            <label className={labelCls}>Team Principal <span className="text-slate-600 normal-case tracking-normal">(optional)</span></label>
-            <input className={inputCls} placeholder="e.g. Fred Vasseur" value={form.principal ?? ""}
-              onChange={e => setForm(f => ({ ...f, principal: e.target.value }))} />
-          </div>
-          <div>
-            <label className={labelCls}>Headquarters <span className="text-slate-600 normal-case tracking-normal">(optional)</span></label>
-            <input className={inputCls} placeholder="e.g. Maranello, Italy" value={form.headquarters ?? ""}
-              onChange={e => setForm(f => ({ ...f, headquarters: e.target.value }))} />
-          </div>
-          {err && <p className="flex items-center gap-2 text-xs text-red-400"><AlertCircle size={12} /> {err}</p>}
-          <div className="flex gap-3 pt-2">
-            <button type="button" onClick={onClose}
-              className="flex-1 rounded-lg border border-slate-700 py-2.5 text-sm text-slate-400 hover:text-slate-200 transition-all">
-              Cancel
-            </button>
-            <button type="submit" disabled={mutation.isPending}
-              className="flex-1 rounded-lg bg-ferrari-red py-2.5 text-sm font-semibold text-white hover:bg-ferrari-red/90 disabled:opacity-60 transition-all">
-              {mutation.isPending ? "Creating…" : "Create Team"}
-            </button>
-          </div>
-        </form>
-      </motion.div>
-    </motion.div>
-  );
-}
-
-// ── Page ───────────────────────────────────────────────────────────────────────
-
-export default function TeamsPage() {
-  const [selectedTeam, setSelectedTeam] = useState<Team | null>(null);
-  const [showCreate, setShowCreate] = useState(false);
-  const queryClient = useQueryClient();
-
-  const { data: teams = [], isLoading } = useQuery({
-    queryKey: ["admin-teams"],
-    queryFn: fetchTeams,
-  });
-
-  const deleteMutation = useMutation({
-    mutationFn: (t: Team) => deleteTeam(t.team_id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["admin-teams"] });
-      queryClient.invalidateQueries({ queryKey: ["admin-dashboard"] });
-    },
-  });
-
-  return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-100">Team Management</h1>
-          <p className="mt-1 text-sm text-slate-500">Create race teams and assign members.</p>
-        </div>
-        <button
-          onClick={() => setShowCreate(true)}
-          className="flex items-center gap-2 rounded-lg bg-ferrari-red px-4 py-2.5 text-sm font-semibold text-white hover:bg-ferrari-red/90 transition-all"
-        >
-          <Plus size={16} /> New Team
-        </button>
       </div>
-
-      {isLoading ? (
-        <div className="flex h-48 items-center justify-center">
-          <Activity size={24} className="animate-pulse text-ferrari-red" />
-        </div>
-      ) : teams.length === 0 ? (
-        <div className="flex h-48 flex-col items-center justify-center gap-2 text-slate-600">
-          <Building2 size={32} />
-          <p className="text-sm">No teams yet. Create one to get started.</p>
-        </div>
-      ) : (
-        <motion.div layout className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <AnimatePresence mode="popLayout">
-            {teams.map(team => (
-              <TeamCard
-                key={team.team_id}
-                team={team}
-                onSelect={setSelectedTeam}
-                onDelete={t => {
-                  if (confirm(`Delete team "${t.team_name}"? This cannot be undone.`)) {
-                    deleteMutation.mutate(t);
-                  }
-                }}
-              />
-            ))}
-          </AnimatePresence>
-        </motion.div>
-      )}
-
-      <AnimatePresence>
-        {selectedTeam && (
-          <TeamDetailDrawer
-            teamId={selectedTeam.team_id}
-            onClose={() => setSelectedTeam(null)}
-          />
-        )}
-        {showCreate && <CreateTeamModal onClose={() => setShowCreate(false)} />}
-      </AnimatePresence>
-    </div>
+    </motion.div>
   );
 }

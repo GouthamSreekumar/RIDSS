@@ -10,6 +10,8 @@ from app.models.user import User
 from app.models.role import Role
 from app.core.security import hash_password
 
+from app.services.team_service import get_team
+
 logger = logging.getLogger(__name__)
 
 RED_BULL_DRIVERS = [
@@ -53,12 +55,15 @@ RED_BULL_DRIVERS = [
 
 async def seed_redbull_drivers():
     async with AsyncSessionLocal() as session:
-        # Resolve Oracle Red Bull Racing team
-        team_res = await session.execute(select(Team).where(Team.team_name.ilike("%Red Bull%")))
-        team = team_res.scalars().first()
-
-        if not team:
-            team = Team(team_name="Oracle Red Bull Racing")
+        # Resolve the single operational team managed by RIDSS
+        try:
+            team = await get_team(session)
+        except RuntimeError:
+            team = Team(
+                team_name="Oracle Red Bull Racing",
+                fastf1_team_name="Oracle Red Bull Racing",
+                singleton=True,
+            )
             session.add(team)
             await session.flush()
 

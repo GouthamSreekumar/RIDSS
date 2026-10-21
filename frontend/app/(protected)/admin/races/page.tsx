@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  Activity, AlertCircle, Calendar, Flag, Globe, MapPin, Plus, Ruler, Trash2, X,
+  Activity, AlertCircle, Calendar, CheckCircle2, Flag, Globe, MapPin, Plus, Ruler, Trash2, X,
 } from "lucide-react";
 import { useState } from "react";
 import {
@@ -27,7 +27,14 @@ function CreateRaceModal({
   const [form, setForm] = useState<RaceCreate>({
     race_name: "", circuit_id: "", race_date: "", season: new Date().getFullYear(),
   });
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [err, setErr] = useState("");
+
+  const isNameValid = form.race_name.trim().length >= 3;
+  const isCircuitValid = Boolean(form.circuit_id);
+  const isDateValid = Boolean(form.race_date);
+  const isSeasonValid = form.season >= 1950 && form.season <= 2100;
+  const isFormValid = isNameValid && isCircuitValid && isDateValid && isSeasonValid;
 
   const mutation = useMutation({
     mutationFn: createRace,
@@ -40,6 +47,17 @@ function CreateRaceModal({
       setErr(e.response?.data?.detail ?? "Failed to create race.");
     },
   });
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setTouched({ race_name: true, circuit_id: true, race_date: true, season: true });
+    if (!isFormValid) {
+      setErr("Please ensure all fields are valid before saving.");
+      return;
+    }
+    setErr("");
+    mutation.mutate({ ...form, race_name: form.race_name.trim(), race_date: new Date(form.race_date).toISOString() });
+  };
 
   return (
     <motion.div
@@ -54,41 +72,100 @@ function CreateRaceModal({
           <h2 className="text-sm font-bold text-slate-100">Add Race Event</h2>
           <button onClick={onClose} className="text-slate-500 hover:text-slate-300"><X size={18} /></button>
         </div>
-        <form onSubmit={e => {
-          e.preventDefault();
-          mutation.mutate({ ...form, race_date: new Date(form.race_date).toISOString() });
-        }} className="space-y-4 p-6">
+        <form onSubmit={handleSubmit} className="space-y-4 p-6" noValidate>
           <div>
-            <label className={labelCls}>Race Name</label>
-            <input className={inputCls} placeholder="e.g. Monaco Grand Prix" value={form.race_name}
-              onChange={e => setForm(f => ({ ...f, race_name: e.target.value }))} required />
+            <div className="flex items-center justify-between">
+              <label className={labelCls}>Race Name</label>
+              {touched.race_name && isNameValid && (
+                <span className="flex items-center gap-1 text-[11px] font-medium text-success-green">
+                  <CheckCircle2 size={12} /> Valid
+                </span>
+              )}
+            </div>
+            <input
+              className={`w-full rounded-lg border bg-graphite-800 px-3 py-2.5 text-sm text-slate-100 placeholder-slate-600 focus:outline-none transition-all ${
+                touched.race_name && !isNameValid
+                  ? "border-amber-500/60 bg-amber-500/5 focus:border-amber-500"
+                  : touched.race_name && isNameValid
+                  ? "border-emerald-500/60 bg-emerald-500/5 focus:border-emerald-500"
+                  : "border-slate-700 hover:border-slate-500 focus:border-ferrari-red focus:ring-1 focus:ring-ferrari-red"
+              }`}
+              placeholder="e.g. Monaco Grand Prix"
+              value={form.race_name}
+              onBlur={() => setTouched(t => ({ ...t, race_name: true }))}
+              onChange={e => {
+                setTouched(t => ({ ...t, race_name: true }));
+                setForm(f => ({ ...f, race_name: e.target.value }));
+              }}
+              required
+            />
+            {touched.race_name && !isNameValid && (
+              <p className="mt-1 flex items-center gap-1 text-xs text-amber-400">
+                <AlertCircle size={12} /> Race name must be at least 3 characters.
+              </p>
+            )}
           </div>
+
           <div>
             <label className={labelCls}>Circuit</label>
-            <select className={inputCls + " appearance-none"} value={form.circuit_id}
-              onChange={e => setForm(f => ({ ...f, circuit_id: e.target.value }))} required>
+            <select
+              className={inputCls + " appearance-none"}
+              value={form.circuit_id}
+              onChange={e => setForm(f => ({ ...f, circuit_id: e.target.value }))}
+              required
+            >
               <option value="">Select circuit…</option>
               {circuits.map(c => <option key={c.circuit_id} value={c.circuit_id}>{c.circuit_name} ({c.country})</option>)}
             </select>
           </div>
+
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className={labelCls}>Race Date</label>
-              <input type="datetime-local" className={inputCls} value={form.race_date}
-                onChange={e => setForm(f => ({ ...f, race_date: e.target.value }))} required />
+              <input
+                type="datetime-local"
+                className={inputCls}
+                value={form.race_date}
+                onChange={e => setForm(f => ({ ...f, race_date: e.target.value }))}
+                required
+              />
             </div>
             <div>
-              <label className={labelCls}>Season</label>
-              <input type="number" className={inputCls} value={form.season} min={1950} max={2100}
-                onChange={e => setForm(f => ({ ...f, season: parseInt(e.target.value) }))} required />
+              <div className="flex items-center justify-between">
+                <label className={labelCls}>Season</label>
+                {isSeasonValid && (
+                  <span className="flex items-center gap-1 text-[11px] font-medium text-success-green">
+                    <CheckCircle2 size={12} />
+                  </span>
+                )}
+              </div>
+              <input
+                type="number"
+                className={inputCls}
+                value={form.season}
+                min={1950}
+                max={2100}
+                onChange={e => setForm(f => ({ ...f, season: parseInt(e.target.value) || 0 }))}
+                required
+              />
             </div>
           </div>
+
           {err && <p className="flex items-center gap-2 text-xs text-red-400"><AlertCircle size={12} /> {err}</p>}
+
           <div className="flex gap-3 pt-2">
-            <button type="button" onClick={onClose}
-              className="flex-1 rounded-lg border border-slate-700 py-2.5 text-sm text-slate-400 hover:text-slate-200 transition-all">Cancel</button>
-            <button type="submit" disabled={mutation.isPending}
-              className="flex-1 rounded-lg bg-ferrari-red py-2.5 text-sm font-semibold text-white hover:bg-ferrari-red/90 disabled:opacity-60 transition-all">
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex-1 rounded-lg border border-slate-700 py-2.5 text-sm text-slate-400 hover:text-slate-200 transition-all"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={mutation.isPending}
+              className="flex-1 rounded-lg bg-ferrari-red py-2.5 text-sm font-semibold text-white hover:bg-ferrari-red/90 disabled:opacity-60 transition-all"
+            >
               {mutation.isPending ? "Adding…" : "Add Race"}
             </button>
           </div>
@@ -103,7 +180,13 @@ function CreateRaceModal({
 function CreateCircuitModal({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient();
   const [form, setForm] = useState<CircuitCreate>({ circuit_name: "", country: "", length: 0 });
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [err, setErr] = useState("");
+
+  const isNameValid = form.circuit_name.trim().length >= 3;
+  const isCountryValid = form.country.trim().length >= 2;
+  const isLengthValid = form.length > 0 && form.length <= 30;
+  const isFormValid = isNameValid && isCountryValid && isLengthValid;
 
   const mutation = useMutation({
     mutationFn: createCircuit,
@@ -115,6 +198,21 @@ function CreateCircuitModal({ onClose }: { onClose: () => void }) {
       setErr(e.response?.data?.detail ?? "Failed to create circuit.");
     },
   });
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setTouched({ circuit_name: true, country: true, length: true });
+    if (!isFormValid) {
+      setErr("Please ensure all circuit fields meet required ranges.");
+      return;
+    }
+    setErr("");
+    mutation.mutate({
+      circuit_name: form.circuit_name.trim(),
+      country: form.country.trim(),
+      length: Number(form.length),
+    });
+  };
 
   return (
     <motion.div
@@ -129,28 +227,125 @@ function CreateCircuitModal({ onClose }: { onClose: () => void }) {
           <h2 className="text-sm font-bold text-slate-100">Add Circuit</h2>
           <button onClick={onClose} className="text-slate-500 hover:text-slate-300"><X size={18} /></button>
         </div>
-        <form onSubmit={e => { e.preventDefault(); mutation.mutate(form); }} className="space-y-4 p-6">
+        <form onSubmit={handleSubmit} className="space-y-4 p-6" noValidate>
           <div>
-            <label className={labelCls}>Circuit Name</label>
-            <input className={inputCls} placeholder="e.g. Circuit de Monaco" value={form.circuit_name}
-              onChange={e => setForm(f => ({ ...f, circuit_name: e.target.value }))} required />
+            <div className="flex items-center justify-between">
+              <label className={labelCls}>Circuit Name</label>
+              {touched.circuit_name && isNameValid && (
+                <span className="flex items-center gap-1 text-[11px] font-medium text-success-green">
+                  <CheckCircle2 size={12} /> Valid
+                </span>
+              )}
+            </div>
+            <input
+              className={`w-full rounded-lg border bg-graphite-800 px-3 py-2.5 text-sm text-slate-100 placeholder-slate-600 focus:outline-none transition-all ${
+                touched.circuit_name && !isNameValid
+                  ? "border-amber-500/60 bg-amber-500/5 focus:border-amber-500"
+                  : touched.circuit_name && isNameValid
+                  ? "border-emerald-500/60 bg-emerald-500/5 focus:border-emerald-500"
+                  : "border-slate-700 hover:border-slate-500 focus:border-ferrari-red focus:ring-1 focus:ring-ferrari-red"
+              }`}
+              placeholder="e.g. Circuit de Monaco"
+              value={form.circuit_name}
+              onBlur={() => setTouched(t => ({ ...t, circuit_name: true }))}
+              onChange={e => {
+                setTouched(t => ({ ...t, circuit_name: true }));
+                setForm(f => ({ ...f, circuit_name: e.target.value }));
+              }}
+              required
+            />
+            {touched.circuit_name && !isNameValid && (
+              <p className="mt-1 flex items-center gap-1 text-xs text-amber-400">
+                <AlertCircle size={12} /> Circuit name must be at least 3 characters.
+              </p>
+            )}
           </div>
+
           <div>
-            <label className={labelCls}>Country</label>
-            <input className={inputCls} placeholder="e.g. Monaco" value={form.country}
-              onChange={e => setForm(f => ({ ...f, country: e.target.value }))} required />
+            <div className="flex items-center justify-between">
+              <label className={labelCls}>Country</label>
+              {touched.country && isCountryValid && (
+                <span className="flex items-center gap-1 text-[11px] font-medium text-success-green">
+                  <CheckCircle2 size={12} /> Valid
+                </span>
+              )}
+            </div>
+            <input
+              className={`w-full rounded-lg border bg-graphite-800 px-3 py-2.5 text-sm text-slate-100 placeholder-slate-600 focus:outline-none transition-all ${
+                touched.country && !isCountryValid
+                  ? "border-amber-500/60 bg-amber-500/5 focus:border-amber-500"
+                  : touched.country && isCountryValid
+                  ? "border-emerald-500/60 bg-emerald-500/5 focus:border-emerald-500"
+                  : "border-slate-700 hover:border-slate-500 focus:border-ferrari-red focus:ring-1 focus:ring-ferrari-red"
+              }`}
+              placeholder="e.g. Monaco"
+              value={form.country}
+              onBlur={() => setTouched(t => ({ ...t, country: true }))}
+              onChange={e => {
+                setTouched(t => ({ ...t, country: true }));
+                setForm(f => ({ ...f, country: e.target.value }));
+              }}
+              required
+            />
+            {touched.country && !isCountryValid && (
+              <p className="mt-1 flex items-center gap-1 text-xs text-amber-400">
+                <AlertCircle size={12} /> Country must be at least 2 characters.
+              </p>
+            )}
           </div>
+
           <div>
-            <label className={labelCls}>Length (km)</label>
-            <input type="number" step="0.001" min="0.1" className={inputCls} placeholder="e.g. 3.337" value={form.length || ""}
-              onChange={e => setForm(f => ({ ...f, length: parseFloat(e.target.value) }))} required />
+            <div className="flex items-center justify-between">
+              <label className={labelCls}>Length (km)</label>
+              {touched.length && isLengthValid && (
+                <span className="flex items-center gap-1 text-[11px] font-medium text-success-green">
+                  <CheckCircle2 size={12} /> Valid
+                </span>
+              )}
+            </div>
+            <input
+              type="number"
+              step="0.001"
+              min="0.1"
+              max="30"
+              className={`w-full rounded-lg border bg-graphite-800 px-3 py-2.5 text-sm text-slate-100 placeholder-slate-600 focus:outline-none transition-all ${
+                touched.length && !isLengthValid
+                  ? "border-amber-500/60 bg-amber-500/5 focus:border-amber-500"
+                  : touched.length && isLengthValid
+                  ? "border-emerald-500/60 bg-emerald-500/5 focus:border-emerald-500"
+                  : "border-slate-700 hover:border-slate-500 focus:border-ferrari-red focus:ring-1 focus:ring-ferrari-red"
+              }`}
+              placeholder="e.g. 3.337"
+              value={form.length || ""}
+              onBlur={() => setTouched(t => ({ ...t, length: true }))}
+              onChange={e => {
+                setTouched(t => ({ ...t, length: true }));
+                setForm(f => ({ ...f, length: parseFloat(e.target.value) || 0 }));
+              }}
+              required
+            />
+            {touched.length && !isLengthValid && (
+              <p className="mt-1 flex items-center gap-1 text-xs text-amber-400">
+                <AlertCircle size={12} /> Length must be between 0.1 and 30 km.
+              </p>
+            )}
           </div>
+
           {err && <p className="flex items-center gap-2 text-xs text-red-400"><AlertCircle size={12} /> {err}</p>}
+
           <div className="flex gap-3 pt-2">
-            <button type="button" onClick={onClose}
-              className="flex-1 rounded-lg border border-slate-700 py-2.5 text-sm text-slate-400 hover:text-slate-200 transition-all">Cancel</button>
-            <button type="submit" disabled={mutation.isPending}
-              className="flex-1 rounded-lg bg-ferrari-red py-2.5 text-sm font-semibold text-white hover:bg-ferrari-red/90 disabled:opacity-60 transition-all">
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex-1 rounded-lg border border-slate-700 py-2.5 text-sm text-slate-400 hover:text-slate-200 transition-all"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={mutation.isPending}
+              className="flex-1 rounded-lg bg-ferrari-red py-2.5 text-sm font-semibold text-white hover:bg-ferrari-red/90 disabled:opacity-60 transition-all"
+            >
               {mutation.isPending ? "Adding…" : "Add Circuit"}
             </button>
           </div>

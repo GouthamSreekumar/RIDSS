@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
-import { Activity, AlertCircle, CheckSquare, Copy, Plus, Shield, Square, X } from "lucide-react";
+import { Activity, AlertCircle, CheckCircle2, CheckSquare, Copy, Plus, Shield, Square, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import {
   createRole, duplicateRole, fetchRoleMatrix, updateRolePermissions,
@@ -27,10 +27,13 @@ function CreateRoleModal({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient();
   const [roleName, setRoleName] = useState("");
   const [description, setDescription] = useState("");
+  const [touched, setTouched] = useState(false);
   const [err, setErr] = useState("");
 
+  const isNameValid = roleName.trim().length >= 2;
+
   const mutation = useMutation({
-    mutationFn: () => createRole({ role_name: roleName, description: description || undefined }),
+    mutationFn: () => createRole({ role_name: roleName.trim(), description: description.trim() || undefined }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["admin-role-matrix"] });
       onClose();
@@ -39,6 +42,17 @@ function CreateRoleModal({ onClose }: { onClose: () => void }) {
       setErr(e.response?.data?.detail ?? "Failed to create role.");
     },
   });
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setTouched(true);
+    if (!isNameValid) {
+      setErr("Role name must be at least 2 characters.");
+      return;
+    }
+    setErr("");
+    mutation.mutate();
+  };
 
   const inputCls = "w-full rounded-lg border border-slate-700 bg-graphite-800 px-3 py-2.5 text-sm text-slate-100 placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-ferrari-red focus:border-transparent transition-all";
   const labelCls = "mb-1.5 block text-xs font-semibold uppercase tracking-widest text-slate-500";
@@ -56,23 +70,63 @@ function CreateRoleModal({ onClose }: { onClose: () => void }) {
           <h2 className="text-sm font-bold text-slate-100">Create New Role</h2>
           <button onClick={onClose} className="text-slate-500 hover:text-slate-300"><X size={18} /></button>
         </div>
-        <form onSubmit={e => { e.preventDefault(); mutation.mutate(); }} className="space-y-4 p-6">
+        <form onSubmit={handleSubmit} className="space-y-4 p-6" noValidate>
           <div>
-            <label className={labelCls}>Role Name</label>
-            <input className={inputCls} placeholder="e.g. Data Analyst" value={roleName}
-              onChange={e => setRoleName(e.target.value)} required />
+            <div className="flex items-center justify-between">
+              <label className={labelCls}>Role Name</label>
+              {touched && isNameValid && (
+                <span className="flex items-center gap-1 text-[11px] font-medium text-success-green">
+                  <CheckCircle2 size={12} /> Valid
+                </span>
+              )}
+            </div>
+            <input
+              className={`w-full rounded-lg border bg-graphite-800 px-3 py-2.5 text-sm text-slate-100 placeholder-slate-600 focus:outline-none transition-all ${
+                touched && !isNameValid
+                  ? "border-amber-500/60 bg-amber-500/5 focus:border-amber-500"
+                  : touched && isNameValid
+                  ? "border-emerald-500/60 bg-emerald-500/5 focus:border-emerald-500"
+                  : "border-slate-700 hover:border-slate-500 focus:border-ferrari-red focus:ring-1 focus:ring-ferrari-red"
+              }`}
+              placeholder="e.g. Data Analyst"
+              value={roleName}
+              onBlur={() => setTouched(true)}
+              onChange={e => {
+                setTouched(true);
+                setRoleName(e.target.value);
+              }}
+              required
+            />
+            {touched && !isNameValid && (
+              <p className="mt-1 flex items-center gap-1 text-xs text-amber-400">
+                <AlertCircle size={12} /> Role name must be at least 2 characters.
+              </p>
+            )}
           </div>
           <div>
             <label className={labelCls}>Description <span className="text-slate-600 normal-case tracking-normal">(optional)</span></label>
-            <textarea className={inputCls + " resize-none"} rows={2} placeholder="Brief description…"
-              value={description} onChange={e => setDescription(e.target.value)} />
+            <textarea
+              className={inputCls + " resize-none"}
+              rows={2}
+              placeholder="Brief description…"
+              value={description}
+              onChange={e => setDescription(e.target.value)}
+            />
           </div>
           {err && <p className="flex items-center gap-2 text-xs text-red-400"><AlertCircle size={12} /> {err}</p>}
           <div className="flex gap-3 pt-2">
-            <button type="button" onClick={onClose}
-              className="flex-1 rounded-lg border border-slate-700 py-2.5 text-sm text-slate-400 hover:text-slate-200 transition-all">Cancel</button>
-            <button type="submit" disabled={mutation.isPending}
-              className="flex-1 rounded-lg bg-ferrari-red py-2.5 text-sm font-semibold text-white hover:bg-ferrari-red/90 disabled:opacity-60 transition-all">
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex-1 rounded-lg border border-slate-700 py-2.5 text-sm text-slate-400 hover:text-slate-200 transition-all"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={mutation.isPending}
+              className="flex-1 rounded-lg bg-ferrari-red py-2.5 text-sm font-semibold text-white hover:bg-ferrari-red/90 disabled:opacity-60 transition-all"
+            >
               {mutation.isPending ? "Creating…" : "Create Role"}
             </button>
           </div>
@@ -94,10 +148,13 @@ function DuplicateRoleModal({
   const [description, setDescription] = useState(
     sourceRole.description ? `Copy of ${sourceRole.role_name} — ${sourceRole.description}` : `Copy of ${sourceRole.role_name}`
   );
+  const [touched, setTouched] = useState(false);
   const [err, setErr] = useState("");
 
+  const isNameValid = newRoleName.trim().length >= 2;
+
   const mutation = useMutation({
-    mutationFn: () => duplicateRole(sourceRole.role_id, { new_role_name: newRoleName, description }),
+    mutationFn: () => duplicateRole(sourceRole.role_id, { new_role_name: newRoleName.trim(), description: description.trim() || undefined }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["admin-role-matrix"] });
       onClose();
@@ -106,6 +163,17 @@ function DuplicateRoleModal({
       setErr(e.response?.data?.detail ?? "Failed to duplicate role.");
     },
   });
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setTouched(true);
+    if (!isNameValid) {
+      setErr("New role name must be at least 2 characters.");
+      return;
+    }
+    setErr("");
+    mutation.mutate();
+  };
 
   const inputCls = "w-full rounded-lg border border-slate-700 bg-graphite-800 px-3 py-2.5 text-sm text-slate-100 placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-ferrari-red focus:border-transparent transition-all";
   const labelCls = "mb-1.5 block text-xs font-semibold uppercase tracking-widest text-slate-500";
@@ -126,16 +194,48 @@ function DuplicateRoleModal({
           </div>
           <button onClick={onClose} className="text-slate-500 hover:text-slate-300"><X size={18} /></button>
         </div>
-        <form onSubmit={e => { e.preventDefault(); mutation.mutate(); }} className="space-y-4 p-6">
+        <form onSubmit={handleSubmit} className="space-y-4 p-6" noValidate>
           <div>
-            <label className={labelCls}>New Role Name</label>
-            <input className={inputCls} placeholder="e.g. Junior Race Engineer" value={newRoleName}
-              onChange={e => setNewRoleName(e.target.value)} required />
+            <div className="flex items-center justify-between">
+              <label className={labelCls}>New Role Name</label>
+              {touched && isNameValid && (
+                <span className="flex items-center gap-1 text-[11px] font-medium text-success-green">
+                  <CheckCircle2 size={12} /> Valid
+                </span>
+              )}
+            </div>
+            <input
+              className={`w-full rounded-lg border bg-graphite-800 px-3 py-2.5 text-sm text-slate-100 placeholder-slate-600 focus:outline-none transition-all ${
+                touched && !isNameValid
+                  ? "border-amber-500/60 bg-amber-500/5 focus:border-amber-500"
+                  : touched && isNameValid
+                  ? "border-emerald-500/60 bg-emerald-500/5 focus:border-emerald-500"
+                  : "border-slate-700 hover:border-slate-500 focus:border-ferrari-red focus:ring-1 focus:ring-ferrari-red"
+              }`}
+              placeholder="e.g. Junior Race Engineer"
+              value={newRoleName}
+              onBlur={() => setTouched(true)}
+              onChange={e => {
+                setTouched(true);
+                setNewRoleName(e.target.value);
+              }}
+              required
+            />
+            {touched && !isNameValid && (
+              <p className="mt-1 flex items-center gap-1 text-xs text-amber-400">
+                <AlertCircle size={12} /> Role name must be at least 2 characters.
+              </p>
+            )}
           </div>
           <div>
             <label className={labelCls}>Description <span className="text-slate-600 normal-case tracking-normal">(optional)</span></label>
-            <textarea className={inputCls + " resize-none"} rows={2} placeholder="Brief description…"
-              value={description} onChange={e => setDescription(e.target.value)} />
+            <textarea
+              className={inputCls + " resize-none"}
+              rows={2}
+              placeholder="Brief description…"
+              value={description}
+              onChange={e => setDescription(e.target.value)}
+            />
           </div>
           <div className="text-xs text-slate-400 bg-graphite-800 p-3 rounded-lg border border-slate-800">
             <p className="font-semibold text-slate-300 mb-1">Pre-filled Permission Matrix:</p>

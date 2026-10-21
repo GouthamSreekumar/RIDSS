@@ -24,7 +24,6 @@ import {
   bulkUpdateUserStatus,
   createUser,
   fetchRoles,
-  fetchTeams,
   fetchUserLoginHistory,
   fetchUsers,
   toggleUserStatus,
@@ -304,17 +303,23 @@ function UserDetailModal({ user, onClose }: { user: User; onClose: () => void })
 function CreateUserModal({
   onClose,
   roles,
-  teams,
 }: {
   onClose: () => void;
   roles: { role_id: string; role_name: string }[];
-  teams: { team_id: string; team_name: string }[];
 }) {
   const queryClient = useQueryClient();
   const [form, setForm] = useState<UserCreate>({
-    full_name: "", email: "", password: "", role_id: "", team_id: "",
+    full_name: "", email: "", password: "", role_id: "",
   });
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [err, setErr] = useState("");
+
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const isNameValid = form.full_name.trim().length >= 2;
+  const isEmailValid = emailRegex.test(form.email.trim());
+  const isPasswordValid = form.password.length >= 8;
+  const isRoleValid = Boolean(form.role_id);
+  const isFormValid = isNameValid && isEmailValid && isPasswordValid && isRoleValid;
 
   const mutation = useMutation({
     mutationFn: createUser,
@@ -330,14 +335,32 @@ function CreateUserModal({
 
   const handleSubmit = (ev: React.FormEvent) => {
     ev.preventDefault();
+    setTouched({ full_name: true, email: true, password: true, role_id: true });
+    if (!isFormValid) {
+      setErr("Please resolve all input validation errors before submitting.");
+      return;
+    }
     setErr("");
-    const payload = { ...form };
-    if (!payload.team_id) delete (payload as Partial<UserCreate>).team_id;
-    mutation.mutate(payload);
+    mutation.mutate({
+      full_name: form.full_name.trim(),
+      email: form.email.trim().toLowerCase(),
+      password: form.password,
+      role_id: form.role_id,
+    });
   };
 
-  const inputCls = "w-full rounded-lg border border-slate-700 bg-graphite-800 px-3 py-2.5 text-sm text-slate-100 placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-ferrari-red focus:border-transparent transition-all";
-  const labelCls = "mb-1.5 block text-xs font-semibold uppercase tracking-widest text-slate-500";
+  const getFieldClass = (isValid: boolean, isTouched: boolean) => {
+    const base = "w-full rounded-lg border bg-graphite-800 px-3 py-2.5 text-sm text-slate-100 placeholder-slate-600 focus:outline-none transition-all";
+    if (!isTouched) {
+      return `${base} border-slate-700 hover:border-slate-500 focus:border-ferrari-red focus:ring-1 focus:ring-ferrari-red`;
+    }
+    if (isValid) {
+      return `${base} border-emerald-500/60 bg-emerald-500/5 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500`;
+    }
+    return `${base} border-amber-500/60 bg-amber-500/5 focus:border-amber-500 focus:ring-1 focus:ring-amber-500`;
+  };
+
+  const labelCls = "mb-1.5 block text-xs font-semibold uppercase tracking-widest text-slate-400";
 
   return (
     <motion.div
@@ -354,50 +377,136 @@ function CreateUserModal({
             <X size={18} />
           </button>
         </div>
-        <form onSubmit={handleSubmit} className="space-y-4 p-6">
+        <form onSubmit={handleSubmit} className="space-y-4 p-6" noValidate>
           <div>
-            <label className={labelCls}>Full Name</label>
-            <input className={inputCls} placeholder="e.g. Sophie Laurent" value={form.full_name}
-              onChange={e => setForm(f => ({ ...f, full_name: e.target.value }))} required />
+            <div className="flex items-center justify-between">
+              <label className={labelCls}>Full Name</label>
+              {touched.full_name && isNameValid && (
+                <span className="flex items-center gap-1 text-[11px] font-medium text-success-green">
+                  <CheckCircle2 size={12} /> Valid
+                </span>
+              )}
+            </div>
+            <div className="relative">
+              <input
+                className={getFieldClass(isNameValid, !!touched.full_name)}
+                placeholder="e.g. Sophie Laurent"
+                value={form.full_name}
+                onBlur={() => setTouched(t => ({ ...t, full_name: true }))}
+                onChange={e => {
+                  setTouched(t => ({ ...t, full_name: true }));
+                  setForm(f => ({ ...f, full_name: e.target.value }));
+                }}
+                required
+              />
+            </div>
+            {touched.full_name && !isNameValid && (
+              <p className="mt-1 flex items-center gap-1 text-xs text-amber-400">
+                <AlertCircle size={12} /> Full name must be at least 2 characters.
+              </p>
+            )}
           </div>
+
           <div>
-            <label className={labelCls}>Email</label>
-            <input type="email" className={inputCls} placeholder="engineer@ridss.team" value={form.email}
-              onChange={e => setForm(f => ({ ...f, email: e.target.value }))} required />
+            <div className="flex items-center justify-between">
+              <label className={labelCls}>Email</label>
+              {touched.email && isEmailValid && (
+                <span className="flex items-center gap-1 text-[11px] font-medium text-success-green">
+                  <CheckCircle2 size={12} /> Valid
+                </span>
+              )}
+            </div>
+            <div className="relative">
+              <input
+                type="email"
+                className={getFieldClass(isEmailValid, !!touched.email)}
+                placeholder="engineer@ridss.team"
+                value={form.email}
+                onBlur={() => setTouched(t => ({ ...t, email: true }))}
+                onChange={e => {
+                  setTouched(t => ({ ...t, email: true }));
+                  setForm(f => ({ ...f, email: e.target.value }));
+                }}
+                required
+              />
+            </div>
+            {touched.email && !isEmailValid && (
+              <p className="mt-1 flex items-center gap-1 text-xs text-amber-400">
+                <AlertCircle size={12} /> Enter a valid email address (e.g. user@ridss.team).
+              </p>
+            )}
           </div>
+
           <div>
-            <label className={labelCls}>Password</label>
-            <input type="password" className={inputCls} placeholder="Min 8 characters" value={form.password}
-              onChange={e => setForm(f => ({ ...f, password: e.target.value }))} required minLength={8} />
+            <div className="flex items-center justify-between">
+              <label className={labelCls}>Password</label>
+              {touched.password && isPasswordValid && (
+                <span className="flex items-center gap-1 text-[11px] font-medium text-success-green">
+                  <CheckCircle2 size={12} /> Valid
+                </span>
+              )}
+            </div>
+            <div className="relative">
+              <input
+                type="password"
+                className={getFieldClass(isPasswordValid, !!touched.password)}
+                placeholder="Min 8 characters"
+                value={form.password}
+                onBlur={() => setTouched(t => ({ ...t, password: true }))}
+                onChange={e => {
+                  setTouched(t => ({ ...t, password: true }));
+                  setForm(f => ({ ...f, password: e.target.value }));
+                }}
+                required
+                minLength={8}
+              />
+            </div>
+            {touched.password && !isPasswordValid ? (
+              <p className="mt-1 flex items-center gap-1 text-xs text-amber-400">
+                <AlertCircle size={12} /> Password must be at least 8 characters ({form.password.length}/8 entered).
+              </p>
+            ) : (
+              <p className="mt-1 text-[11px] text-slate-500">
+                Minimum 8 characters required.
+              </p>
+            )}
           </div>
+
           <div>
             <label className={labelCls}>Role</label>
-            <select className={inputCls + " appearance-none"} value={form.role_id}
-              onChange={e => setForm(f => ({ ...f, role_id: e.target.value }))} required>
+            <select
+              className="w-full appearance-none rounded-lg border border-slate-700 bg-graphite-800 px-3 py-2.5 text-sm text-slate-100 placeholder-slate-600 focus:border-ferrari-red focus:outline-none focus:ring-1 focus:ring-ferrari-red transition-all"
+              value={form.role_id}
+              onChange={e => setForm(f => ({ ...f, role_id: e.target.value }))}
+              required
+            >
               <option value="">Select role…</option>
               {roles.map(r => <option key={r.role_id} value={r.role_id}>{r.role_name}</option>)}
             </select>
+            <p className="mt-1 text-[11px] text-slate-500">
+              Operational roles are automatically scoped to the team.
+            </p>
           </div>
-          <div>
-            <label className={labelCls}>Team <span className="text-slate-600 normal-case tracking-normal">(optional)</span></label>
-            <select className={inputCls + " appearance-none"} value={form.team_id ?? ""}
-              onChange={e => setForm(f => ({ ...f, team_id: e.target.value }))}>
-              <option value="">No team</option>
-              {teams.map(t => <option key={t.team_id} value={t.team_id}>{t.team_name}</option>)}
-            </select>
-          </div>
+
           {err && (
             <p className="flex items-center gap-2 text-xs text-red-400">
               <AlertCircle size={12} /> {err}
             </p>
           )}
+
           <div className="flex gap-3 pt-2">
-            <button type="button" onClick={onClose}
-              className="flex-1 rounded-lg border border-slate-700 py-2.5 text-sm text-slate-400 hover:border-slate-600 hover:text-slate-200 transition-all">
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex-1 rounded-lg border border-slate-700 py-2.5 text-sm text-slate-400 hover:border-slate-600 hover:text-slate-200 transition-all"
+            >
               Cancel
             </button>
-            <button type="submit" disabled={mutation.isPending}
-              className="flex-1 rounded-lg bg-ferrari-red py-2.5 text-sm font-semibold text-white hover:bg-ferrari-red/90 disabled:opacity-60 transition-all">
+            <button
+              type="submit"
+              disabled={mutation.isPending}
+              className="flex-1 rounded-lg bg-ferrari-red py-2.5 text-sm font-semibold text-white hover:bg-ferrari-red/90 disabled:opacity-60 transition-all"
+            >
               {mutation.isPending ? "Creating…" : "Create User"}
             </button>
           </div>
@@ -430,7 +539,6 @@ export default function UsersPage() {
   });
 
   const { data: roles = [] } = useQuery({ queryKey: ["admin-roles-list"], queryFn: fetchRoles });
-  const { data: teams = [] } = useQuery({ queryKey: ["admin-teams-list"], queryFn: fetchTeams });
 
   const toggleMutation = useMutation({
     mutationFn: (u: User) =>
@@ -677,7 +785,6 @@ export default function UsersPage() {
           <CreateUserModal
             onClose={() => setShowCreate(false)}
             roles={roles}
-            teams={teams}
           />
         )}
       </AnimatePresence>
