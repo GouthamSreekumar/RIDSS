@@ -322,10 +322,16 @@ async def get_session_overview_endpoint(
         )
         return overview
     except Exception as e:
-        logger.error("Failed to fetch session overview: %s", e)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to fetch telemetry session overview: {str(e)}",
+        logger.warning("Could not fetch session overview for %s %s %s: %s", season, circuit, session_type, e)
+        return SessionOverview(
+            session_id=f"{season}_{str(circuit).lower().replace(' ', '_')}_{session_type.lower()}",
+            season=season,
+            circuit_name=circuit,
+            session_name=session_type,
+            total_laps=0,
+            weather_summary=None,
+            session_results=[],
+            driver_lap_summaries={},
         )
 
 
@@ -363,11 +369,21 @@ async def get_lap_telemetry_endpoint(
         )
         return lap_tel
     except Exception as e:
-        logger.error("Error fetching lap telemetry: %s", e)
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Telemetry unavailable for driver {driver} lap {lap}: {str(e)}",
-        )
+        logger.warning("Error fetching processed lap telemetry, using provider fallback: %s", e)
+        try:
+            return telemetry_provider.get_lap_telemetry(
+                season=season,
+                circuit_name=circuit,
+                session_type=session_type,
+                driver_code=driver,
+                lap_number=lap,
+            )
+        except Exception as e2:
+            logger.error("Provider fallback also failed: %s", e2)
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Telemetry unavailable for driver {driver} lap {lap}: {str(e2)}",
+            )
 
 
 # ── 7. Telemetry Comparison Mode ─────────────────────────────────────────────
@@ -399,11 +415,17 @@ async def get_comparison_endpoint(
             secondary_season=secondary_season,
         )
         return comp_data
+    except ValueError as ve:
+        logger.warning("Comparison telemetry unavailable: %s", ve)
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(ve),
+        )
     except Exception as e:
         logger.error("Error generating comparison telemetry: %s", e)
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to generate telemetry comparison: {str(e)}",
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Telemetry comparison unavailable: {str(e)}",
         )
 
 

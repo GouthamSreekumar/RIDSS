@@ -484,13 +484,32 @@ async def get_tire_analysis(
     if session_type:
         target_session_type = session_type
 
-    overview = await get_processed_session_overview(
-        db=db,
-        season=target_season,
-        circuit_name=target_circuit,
-        session_type=target_session_type,
-        team_id=team_id,
-    )
+    try:
+        overview = await get_processed_session_overview(
+            db=db,
+            season=target_season,
+            circuit_name=target_circuit,
+            session_type=target_session_type,
+            team_id=team_id,
+        )
+    except Exception as e:
+        logger.warning(
+            "Could not fetch session overview for tire-analysis (%s %s %s): %s",
+            target_season,
+            target_circuit,
+            target_session_type,
+            e,
+        )
+        overview = SessionOverview(
+            session_id=f"{target_season}_{str(target_circuit).lower().replace(' ', '_')}_{target_session_type.lower()}",
+            season=target_season,
+            circuit_name=target_circuit,
+            session_name=target_session_type,
+            total_laps=0,
+            weather_summary=None,
+            session_results=[],
+            driver_lap_summaries={},
+        )
 
     driver_code_upper = driver.upper()
     driver_laps = overview.driver_lap_summaries.get(driver_code_upper, [])

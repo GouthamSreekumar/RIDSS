@@ -131,7 +131,7 @@ def overview_key(season: int, circuit_name: str, session_type: str) -> str:
 
 def telemetry_key(season: int, circuit_name: str, session_type: str, driver_code: str, lap_number: int) -> str:
     slug = circuit_name.lower().replace(" ", "_")
-    return f"{season}:{slug}:{session_type.lower()}:telemetry:{driver_code.upper()}:{lap_number}"
+    return f"{season}:{slug}:{session_type.lower()}:telemetry_v2:{driver_code.upper()}:{lap_number}"
 
 
 def results_key(season: int, round_number: int) -> str:

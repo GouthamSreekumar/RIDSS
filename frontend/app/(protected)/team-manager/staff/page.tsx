@@ -92,7 +92,9 @@ function EditStaffTenureModal({
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [err, setErr] = useState("");
 
-  const isNameValid = fullName.trim().length >= 2;
+  const NAME_REGEX = /^[A-Za-z\s'-]+$/;
+  const isNameFormatValid = fullName.trim().length === 0 || NAME_REGEX.test(fullName.trim());
+  const isNameValid = fullName.trim().length >= 2 && NAME_REGEX.test(fullName.trim());
   const isDateValid = !teamSince || new Date(teamSince) <= new Date();
 
   const updateMutation = useUpdateTeamStaffMember();
@@ -101,7 +103,11 @@ function EditStaffTenureModal({
     e.preventDefault();
     setTouched({ fullName: true, teamSince: true });
     if (!isNameValid) {
-      setErr("Full name must be at least 2 characters.");
+      setErr(
+        !isNameFormatValid
+          ? "Full name can only contain alphabets (letters, spaces, hyphens)."
+          : "Full name must be at least 2 characters."
+      );
       return;
     }
     if (!isDateValid) {
@@ -177,15 +183,24 @@ function EditStaffTenureModal({
               }`}
               value={fullName}
               onBlur={() => setTouched(t => ({ ...t, fullName: true }))}
+              onKeyDown={(e) => {
+                if (!/[a-zA-Z\s'-]/.test(e.key) && !['Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.key)) {
+                  e.preventDefault();
+                }
+              }}
               onChange={(e) => {
+                const val = e.target.value.replace(/[^a-zA-Z\s'-]/g, '');
                 setTouched(t => ({ ...t, fullName: true }));
-                setFullName(e.target.value);
+                setFullName(val);
               }}
               required
             />
             {touched.fullName && !isNameValid && (
               <p className="mt-1 flex items-center gap-1 text-xs text-amber-400 font-mono">
-                <AlertCircle size={12} /> Full name must be at least 2 characters.
+                <AlertCircle size={12} />
+                {!isNameFormatValid
+                  ? "Full name can only contain alphabets (letters, spaces, hyphens)."
+                  : "Full name must be at least 2 characters."}
               </p>
             )}
           </div>

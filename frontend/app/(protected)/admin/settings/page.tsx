@@ -55,6 +55,22 @@ function SettingRow({
           >
             <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${value === "true" ? "left-5" : "left-0.5"}`} />
           </button>
+        ) : /(timeout|days|attempts|retries|minutes|port|interval|max_)/i.test(setting.key) ? (
+          <input
+            type="number"
+            min={0}
+            className={inputCls}
+            value={value}
+            onKeyDown={(e) => {
+              if (['e', 'E', '+', '-'].includes(e.key)) {
+                e.preventDefault();
+              }
+            }}
+            onChange={e => {
+              const cleaned = e.target.value.replace(/[^0-9]/g, '');
+              onChange(setting.key, cleaned);
+            }}
+          />
         ) : (
           <input
             className={inputCls}
@@ -205,7 +221,16 @@ function RetentionPolicySection() {
                     min={1}
                     max={3650}
                     value={auditDays ?? 90}
-                    onChange={e => setAuditDays(parseInt(e.target.value) || 90)}
+                    onKeyDown={(e) => {
+                      if (['e', 'E', '+', '-'].includes(e.key)) {
+                        e.preventDefault();
+                      }
+                    }}
+                    onChange={e => {
+                      const digits = e.target.value.replace(/[^0-9]/g, '');
+                      const parsed = parseInt(digits, 10);
+                      setAuditDays(isNaN(parsed) ? 1 : Math.max(1, Math.min(3650, parsed)));
+                    }}
                     disabled={keepAuditForever}
                     className={inputCls}
                   />
@@ -244,7 +269,16 @@ function RetentionPolicySection() {
                     min={1}
                     max={3650}
                     value={loginDays ?? 90}
-                    onChange={e => setLoginDays(parseInt(e.target.value) || 90)}
+                    onKeyDown={(e) => {
+                      if (['e', 'E', '+', '-'].includes(e.key)) {
+                        e.preventDefault();
+                      }
+                    }}
+                    onChange={e => {
+                      const digits = e.target.value.replace(/[^0-9]/g, '');
+                      const parsed = parseInt(digits, 10);
+                      setLoginDays(isNaN(parsed) ? 1 : Math.max(1, Math.min(3650, parsed)));
+                    }}
                     disabled={keepLoginForever}
                     className={inputCls}
                   />

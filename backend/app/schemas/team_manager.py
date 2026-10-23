@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 class AssignmentCreate(BaseModel):
     driver_id: str = Field(..., description="ID of the driver to pair")
     vehicle_id: str = Field(..., description="ID of the vehicle to pair")
-    season: Optional[int] = Field(2026, description="Competition season year")
+    season: Optional[int] = Field(2026, ge=1950, le=2100, description="Competition season year")
 
 
 class DriverSummary(BaseModel):
@@ -25,8 +25,8 @@ class DriverSummary(BaseModel):
 
 
 class DriverUpdateSchema(BaseModel):
-    driver_number: Optional[int] = None
-    nationality: Optional[str] = None
+    driver_number: Optional[int] = Field(None, ge=1, le=99)
+    nationality: Optional[str] = Field(None, pattern=r"^[A-Za-z\s'-]*$")
     team_since: Optional[date] = None
     is_active: Optional[bool] = None
 
@@ -208,6 +208,6 @@ class StaffMemberItem(BaseModel):
 
 class StaffUpdateSchema(BaseModel):
     team_since: Optional[date] = None
-    full_name: Optional[str] = None
+    full_name: Optional[str] = Field(None, min_length=2, max_length=100, pattern=r"^[A-Za-z\s'-]+$")
     status: Optional[str] = None
 

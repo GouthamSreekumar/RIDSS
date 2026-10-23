@@ -6,12 +6,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class RoleCreate(BaseModel):
-    role_name: str = Field(..., min_length=2, max_length=50)
+    role_name: str = Field(..., min_length=2, max_length=50, pattern=r"^[A-Za-z\s'-]+$")
     description: Optional[str] = None
 
 
 class RoleDuplicateRequest(BaseModel):
-    new_role_name: str = Field(..., min_length=2, max_length=50)
+    new_role_name: str = Field(..., min_length=2, max_length=50, pattern=r"^[A-Za-z\s'-]+$")
     description: Optional[str] = None
 
 

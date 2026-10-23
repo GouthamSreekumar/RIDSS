@@ -46,5 +46,9 @@ router.include_router(strategy_engineer.router)
 router.include_router(driver.router)
 router.include_router(mechanic.router)
 
+import time
 
-
+@router.get("/ping", tags=["system"])
+async def ping():
+    """Ultra-fast, zero-overhead heartbeat ping endpoint for client latency measurement."""
+    return {"status": "ok", "timestamp": time.time()}

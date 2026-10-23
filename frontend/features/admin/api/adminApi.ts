@@ -170,8 +170,10 @@ export const fetchAllPermissions = async (): Promise<ModulePermissions[]> => {
 
 // ── Races & Circuits ──────────────────────────────────────────────────────────
 
-export const fetchRaces = async (): Promise<Race[]> => {
-  const { data } = await apiClient.get<Race[]>("/api/v1/races");
+export const fetchRaces = async (season?: number): Promise<Race[]> => {
+  const { data } = await apiClient.get<Race[]>("/api/v1/races", {
+    params: season ? { season } : {},
+  });
   return data;
 };
 

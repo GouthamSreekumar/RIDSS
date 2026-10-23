@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
@@ -132,6 +132,16 @@ export default function TireAnalysisPage() {
     enabled: !!season,
   });
 
+  // Auto-sync circuit when season circuits list updates
+  useEffect(() => {
+    if (circuits && circuits.length > 0) {
+      const exists = circuits.some((c) => c.circuit_name.toLowerCase() === circuit.toLowerCase());
+      if (!exists) {
+        setCircuit(circuits[0].circuit_name);
+      }
+    }
+  }, [circuits, circuit]);
+
   // Fetch Tire Analysis Data
   const {
     data: analysis,
@@ -141,6 +151,7 @@ export default function TireAnalysisPage() {
   } = useQuery<TireAnalysisResponse>({
     queryKey: ["tireAnalysis", season, circuit, sessionType, driver],
     queryFn: () => fetchTireAnalysis(season, circuit, sessionType, driver),
+    enabled: !!season && !!circuit && !!driver,
     staleTime: 2 * 60 * 1000,
   });
 

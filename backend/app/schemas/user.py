@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 
 class UserCreate(BaseModel):
-    full_name: str = Field(..., min_length=2, max_length=100)
+    full_name: str = Field(..., min_length=2, max_length=100, pattern=r"^[A-Za-z\s'-]+$")
     email: EmailStr
     password: str = Field(..., min_length=8)
     role_id: str
@@ -16,7 +16,7 @@ class UserCreate(BaseModel):
 
 
 class UserUpdate(BaseModel):
-    full_name: Optional[str] = Field(None, min_length=2, max_length=100)
+    full_name: Optional[str] = Field(None, min_length=2, max_length=100, pattern=r"^[A-Za-z\s'-]+$")
     email: Optional[EmailStr] = None
     role_id: Optional[str] = None
     team_id: Optional[str] = None

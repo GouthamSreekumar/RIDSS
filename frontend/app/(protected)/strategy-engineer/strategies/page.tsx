@@ -805,7 +805,15 @@ export default function RaceStrategiesPage() {
                   <input
                     type="number"
                     value={totalLaps}
-                    onChange={(e) => setTotalLaps(Number(e.target.value))}
+                    onKeyDown={(e) => {
+                      if (['e', 'E', '+', '-'].includes(e.key)) {
+                        e.preventDefault();
+                      }
+                    }}
+                    onChange={(e) => {
+                      const cleaned = e.target.value.replace(/[^0-9]/g, '');
+                      setTotalLaps(Math.max(1, parseInt(cleaned, 10) || 0));
+                    }}
                     min={10}
                     max={100}
                     className={`w-20 border bg-slate-950 px-2 py-1 text-slate-100 text-xs font-mono transition-colors ${
@@ -871,8 +879,17 @@ export default function RaceStrategiesPage() {
                       <span className="text-slate-400 text-[10px] block">Start lap</span>
                       <input
                         type="number"
+                        min={1}
                         value={stint.start_lap}
-                        onChange={(e) => handleStintChange(idx, "start_lap", Number(e.target.value))}
+                        onKeyDown={(e) => {
+                          if (['e', 'E', '+', '-'].includes(e.key)) {
+                            e.preventDefault();
+                          }
+                        }}
+                        onChange={(e) => {
+                          const cleaned = e.target.value.replace(/[^0-9]/g, '');
+                          handleStintChange(idx, "start_lap", Math.max(1, parseInt(cleaned, 10) || 1));
+                        }}
                         className="w-full border border-slate-800 bg-slate-900 px-2 py-1 text-slate-100 text-xs"
                       />
                     </div>
@@ -881,8 +898,17 @@ export default function RaceStrategiesPage() {
                       <span className="text-slate-400 text-[10px] block">End lap</span>
                       <input
                         type="number"
+                        min={1}
                         value={stint.end_lap}
-                        onChange={(e) => handleStintChange(idx, "end_lap", Number(e.target.value))}
+                        onKeyDown={(e) => {
+                          if (['e', 'E', '+', '-'].includes(e.key)) {
+                            e.preventDefault();
+                          }
+                        }}
+                        onChange={(e) => {
+                          const cleaned = e.target.value.replace(/[^0-9]/g, '');
+                          handleStintChange(idx, "end_lap", Math.max(1, parseInt(cleaned, 10) || 1));
+                        }}
                         className="w-full border border-slate-800 bg-slate-900 px-2 py-1 text-slate-100 text-xs"
                       />
                     </div>
@@ -891,10 +917,21 @@ export default function RaceStrategiesPage() {
                       <span className="text-slate-400 text-[10px] block">Target pit lap</span>
                       <input
                         type="number"
+                        min={1}
                         value={stint.target_pit_lap ?? ""}
-                        onChange={(e) =>
-                          handleStintChange(idx, "target_pit_lap", e.target.value ? Number(e.target.value) : undefined)
-                        }
+                        onKeyDown={(e) => {
+                          if (['e', 'E', '+', '-'].includes(e.key)) {
+                            e.preventDefault();
+                          }
+                        }}
+                        onChange={(e) => {
+                          const cleaned = e.target.value.replace(/[^0-9]/g, '');
+                          handleStintChange(
+                            idx,
+                            "target_pit_lap",
+                            cleaned ? Math.max(1, parseInt(cleaned, 10)) : undefined
+                          );
+                        }}
                         placeholder="Optional"
                         className="w-full border border-slate-800 bg-slate-900 px-2 py-1 text-slate-100 text-xs"
                       />

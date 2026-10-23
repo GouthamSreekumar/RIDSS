@@ -315,7 +315,9 @@ function CreateUserModal({
   const [err, setErr] = useState("");
 
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  const isNameValid = form.full_name.trim().length >= 2;
+  const NAME_REGEX = /^[A-Za-z\s'-]+$/;
+  const isNameFormatValid = form.full_name.trim().length === 0 || NAME_REGEX.test(form.full_name.trim());
+  const isNameValid = form.full_name.trim().length >= 2 && NAME_REGEX.test(form.full_name.trim());
   const isEmailValid = emailRegex.test(form.email.trim());
   const isPasswordValid = form.password.length >= 8;
   const isRoleValid = Boolean(form.role_id);
@@ -393,16 +395,25 @@ function CreateUserModal({
                 placeholder="e.g. Sophie Laurent"
                 value={form.full_name}
                 onBlur={() => setTouched(t => ({ ...t, full_name: true }))}
+                onKeyDown={(e) => {
+                  if (!/[a-zA-Z\s'-]/.test(e.key) && !['Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.key)) {
+                    e.preventDefault();
+                  }
+                }}
                 onChange={e => {
+                  const val = e.target.value.replace(/[^a-zA-Z\s'-]/g, '');
                   setTouched(t => ({ ...t, full_name: true }));
-                  setForm(f => ({ ...f, full_name: e.target.value }));
+                  setForm(f => ({ ...f, full_name: val }));
                 }}
                 required
               />
             </div>
             {touched.full_name && !isNameValid && (
               <p className="mt-1 flex items-center gap-1 text-xs text-amber-400">
-                <AlertCircle size={12} /> Full name must be at least 2 characters.
+                <AlertCircle size={12} />
+                {!isNameFormatValid
+                  ? "Full name can only contain alphabets (letters, spaces, hyphens)."
+                  : "Full name must be at least 2 characters."}
               </p>
             )}
           </div>

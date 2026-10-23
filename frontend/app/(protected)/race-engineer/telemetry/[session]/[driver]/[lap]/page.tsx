@@ -420,7 +420,7 @@ export default function LapTelemetryPage({
 
   // Fetch Tier 2 Primary Telemetry
   const { data: telemetry, isLoading, isError, error } = useQuery<LapTelemetry>({
-    queryKey: ["lapTelemetry", season, circuit, sessionType, driverCode, lapNumber],
+    queryKey: ["lapTelemetry_v2", season, circuit, sessionType, driverCode, lapNumber],
     queryFn: async () => {
       const res = await axiosInstance.get("/api/v1/race-engineer/lap-telemetry", {
         params: {
@@ -433,12 +433,12 @@ export default function LapTelemetryPage({
       });
       return res.data;
     },
-    staleTime: 5 * 60 * 1000,
+    staleTime: 60 * 1000,
   });
 
   // Fetch Comparison Telemetry if enabled
   const { data: comparisonData } = useQuery<ComparisonData>({
-    queryKey: ["comparisonTelemetry", season, circuit, sessionType, driverCode, lapNumber, secondaryDriver, secondaryLap],
+    queryKey: ["comparisonTelemetry_v2", season, circuit, sessionType, driverCode, lapNumber, secondaryDriver, secondaryLap],
     queryFn: async () => {
       const res = await axiosInstance.get("/api/v1/race-engineer/compare", {
         params: {
@@ -454,7 +454,7 @@ export default function LapTelemetryPage({
       return res.data;
     },
     enabled: comparisonMode && Boolean(secondaryDriver),
-    staleTime: 5 * 60 * 1000,
+    staleTime: 60 * 1000,
   });
 
   const points = telemetry?.telemetry_points || [];
@@ -543,12 +543,12 @@ export default function LapTelemetryPage({
 
   const activeDistance = currentPoint ? currentPoint.distance : 0;
 
-  // Secondary driver telemetry point matched by activeTime
+  // Secondary driver telemetry point matched by track distance (activeDistance)
   const secPoints = comparisonData?.secondary_telemetry?.telemetry_points || [];
   const secCurrentPoint =
     secPoints.length > 0
       ? secPoints.reduce((prev, curr) =>
-          Math.abs(curr.time_seconds - activeTime) < Math.abs(prev.time_seconds - activeTime) ? curr : prev
+          Math.abs(curr.distance - activeDistance) < Math.abs(prev.distance - activeDistance) ? curr : prev
         )
       : null;
 
@@ -605,11 +605,47 @@ export default function LapTelemetryPage({
         nx: (p.x - minX) * scale + offsetX,
         ny: (maxY - p.y) * scale + offsetY,
         time: relTime,
+        distance: p.distance,
       };
     });
 
     const centroidX = mappedPoints.reduce((acc, p) => acc + p.nx, 0) / mappedPoints.length;
     const centroidY = mappedPoints.reduce((acc, p) => acc + p.ny, 0) / mappedPoints.length;
+
+    // Spline track position interpolator: smooth coordinates anchored to circuit layout
+    const getTrackPos = (dist: number) => {
+      if (mappedPoints.length === 0) return { x: 250, y: 150, normX: 0, normY: 0 };
+      const clampedDist = Math.max(0, Math.min(dist, maxDistance));
+
+      let low = 0;
+      let high = mappedPoints.length - 1;
+      while (low <= high) {
+        const mid = Math.floor((low + high) / 2);
+        if (mappedPoints[mid].distance < clampedDist) {
+          low = mid + 1;
+        } else {
+          high = mid - 1;
+        }
+      }
+      const idx = Math.max(0, Math.min(low, mappedPoints.length - 1));
+      if (idx === 0) {
+        return { x: mappedPoints[0].nx, y: mappedPoints[0].ny, normX: 0, normY: 0 };
+      }
+
+      const p0 = mappedPoints[idx - 1];
+      const p1 = mappedPoints[idx];
+      const dRange = p1.distance - p0.distance || 1;
+      const ratio = Math.max(0, Math.min(1, (clampedDist - p0.distance) / dRange));
+
+      const x = p0.nx + (p1.nx - p0.nx) * ratio;
+      const y = p0.ny + (p1.ny - p0.ny) * ratio;
+      const dx = p1.nx - p0.nx;
+      const dy = p1.ny - p0.ny;
+      const len = Math.hypot(dx, dy) || 1;
+      const normX = -dy / len;
+      const normY = dx / len;
+      return { x, y, normX, normY };
+    };
 
     // Polyline track paths
     fullTrackPath = `M ${mappedPoints.map((p) => `${p.nx.toFixed(1)},${p.ny.toFixed(1)}`).join(" L ")} Z`;
@@ -632,12 +668,49 @@ export default function LapTelemetryPage({
     }
 
     if (currentPoint) {
-      dotX = (currentPoint.x - minX) * scale + offsetX;
-      dotY = (maxY - currentPoint.y) * scale + offsetY;
+      const pPos = getTrackPos(activeDistance);
+      dotX = pPos.x;
+      dotY = pPos.y;
     }
-    if (secCurrentPoint) {
-      secDotX = (secCurrentPoint.x - minX) * scale + offsetX;
-      secDotY = (maxY - secCurrentPoint.y) * scale + offsetY;
+
+    if (comparisonMode && comparisonData) {
+      // Calculate authentic physical gap (m) using FastF1 delta_time trace
+      let timeDelta = 0;
+      if (comparisonData.aligned_distance && comparisonData.aligned_distance.length > 0 && comparisonData.time_delta_seconds) {
+        const alignedDists = comparisonData.aligned_distance;
+        const timeDeltas = comparisonData.time_delta_seconds;
+        let low = 0;
+        let high = alignedDists.length - 1;
+        while (low <= high) {
+          const mid = Math.floor((low + high) / 2);
+          if (alignedDists[mid] < activeDistance) {
+            low = mid + 1;
+          } else {
+            high = mid - 1;
+          }
+        }
+        const aIdx = Math.max(0, Math.min(low, alignedDists.length - 1));
+        if (aIdx === 0) {
+          timeDelta = timeDeltas[0] || 0;
+        } else {
+          const d0 = alignedDists[aIdx - 1];
+          const d1 = alignedDists[aIdx];
+          const r = Math.max(0, Math.min(1, (activeDistance - d0) / (d1 - d0 || 1)));
+          timeDelta = (timeDeltas[aIdx - 1] || 0) + ((timeDeltas[aIdx] || 0) - (timeDeltas[aIdx - 1] || 0)) * r;
+        }
+      } else if (secCurrentPoint && currentPoint) {
+        timeDelta = secCurrentPoint.time_seconds - currentPoint.time_seconds;
+      }
+
+      // Convert time delta (s) to track gap (m) via speed (km/h -> m/s)
+      const currentSpeedMs = ((currentPoint?.speed || 200) / 3.6);
+      const gapMeters = timeDelta * currentSpeedMs;
+      const secTrackDist = Math.max(0, Math.min(activeDistance - gapMeters, maxDistance));
+
+      const sPos = getTrackPos(secTrackDist);
+      const lateralShift = Math.abs(gapMeters) < 15 ? 4 : 2;
+      secDotX = sPos.x + sPos.normX * lateralShift;
+      secDotY = sPos.y + sPos.normY * lateralShift;
     }
 
     // ── Generic Cluster-Aware Radial Layout for Corner Markers ──
@@ -852,7 +925,16 @@ export default function LapTelemetryPage({
               min={1}
               max={70}
               value={secondaryLap}
-              onChange={(e) => setSecondaryLap(Number(e.target.value))}
+              onKeyDown={(e) => {
+                if (['e', 'E', '+', '-'].includes(e.key)) {
+                  e.preventDefault();
+                }
+              }}
+              onChange={(e) => {
+                const cleaned = e.target.value.replace(/[^0-9]/g, '');
+                const val = parseInt(cleaned, 10);
+                setSecondaryLap(isNaN(val) ? 1 : Math.max(1, Math.min(70, val)));
+              }}
               className="w-16 rounded-none bg-slate-950 px-2 py-1 text-slate-100 border border-slate-700 text-center font-mono font-bold"
             />
           </div>
@@ -1248,6 +1330,7 @@ export default function LapTelemetryPage({
             onChange={(e) => {
               setIsPlaying(false);
               const targetDist = Number(e.target.value);
+              if (points.length === 0) return;
               const matchedPt = points.reduce((prev, curr) =>
                 Math.abs(curr.distance - targetDist) < Math.abs(prev.distance - targetDist) ? curr : prev
               );
@@ -1292,6 +1375,7 @@ export default function LapTelemetryPage({
           <div
             className="relative h-28 w-full bg-slate-950 border border-slate-800 cursor-crosshair overflow-hidden"
             onClick={(e) => {
+              if (points.length === 0) return;
               const rect = e.currentTarget.getBoundingClientRect();
               const clickX = e.clientX - rect.left;
               const pct = clickX / rect.width;
@@ -1386,6 +1470,7 @@ export default function LapTelemetryPage({
           <div
             className="relative h-24 w-full bg-slate-950 border border-slate-800 cursor-crosshair overflow-hidden"
             onClick={(e) => {
+              if (points.length === 0) return;
               const rect = e.currentTarget.getBoundingClientRect();
               const clickX = e.clientX - rect.left;
               const pct = clickX / rect.width;

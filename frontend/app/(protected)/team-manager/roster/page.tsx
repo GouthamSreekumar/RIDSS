@@ -217,9 +217,18 @@ function AssignModal({
               type="number"
               className={inputCls}
               value={season}
-              onChange={(e) => setSeason(parseInt(e.target.value, 10) || 2026)}
               min={2020}
               max={2035}
+              onKeyDown={(e) => {
+                if (['e', 'E', '+', '-'].includes(e.key)) {
+                  e.preventDefault();
+                }
+              }}
+              onChange={(e) => {
+                const cleaned = e.target.value.replace(/[^0-9]/g, '');
+                const val = parseInt(cleaned, 10);
+                setSeason(isNaN(val) ? 2026 : Math.max(2020, Math.min(2035, val)));
+              }}
               required
             />
           </div>
@@ -327,6 +336,15 @@ function EditDriverTenureModal({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (driverNumber < 1 || driverNumber > 99) {
+      setErr("Driver number must be between 1 and 99.");
+      return;
+    }
+    const NAME_REGEX = /^[A-Za-z\s'-]*$/;
+    if (nationality && !NAME_REGEX.test(nationality.trim())) {
+      setErr("Nationality can only contain alphabets (letters, spaces, hyphens).");
+      return;
+    }
     setErr("");
 
     updateMutation.mutate(
@@ -335,7 +353,7 @@ function EditDriverTenureModal({
         payload: {
           team_since: teamSince || null,
           driver_number: driverNumber,
-          nationality: nationality || null,
+          nationality: nationality.trim() || null,
         },
       },
       {
@@ -405,12 +423,23 @@ function EditDriverTenureModal({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className={labelCls}>Driver Number</label>
+              <label className={labelCls}>Driver Number (1–99)</label>
               <input
                 type="number"
+                min={1}
+                max={99}
                 className={inputCls}
                 value={driverNumber}
-                onChange={(e) => setDriverNumber(parseInt(e.target.value, 10) || 0)}
+                onKeyDown={(e) => {
+                  if (['e', 'E', '+', '-'].includes(e.key)) {
+                    e.preventDefault();
+                  }
+                }}
+                onChange={(e) => {
+                  const cleaned = e.target.value.replace(/[^0-9]/g, '');
+                  const v = parseInt(cleaned, 10);
+                  setDriverNumber(isNaN(v) ? 1 : Math.max(1, Math.min(99, v)));
+                }}
                 required
               />
             </div>
@@ -420,7 +449,12 @@ function EditDriverTenureModal({
                 type="text"
                 className={inputCls}
                 value={nationality}
-                onChange={(e) => setNationality(e.target.value)}
+                onKeyDown={(e) => {
+                  if (!/[a-zA-Z\s'-]/.test(e.key) && !['Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.key)) {
+                    e.preventDefault();
+                  }
+                }}
+                onChange={(e) => setNationality(e.target.value.replace(/[^a-zA-Z\s'-]/g, ''))}
                 placeholder="e.g. MON, NED, GBR"
               />
             </div>

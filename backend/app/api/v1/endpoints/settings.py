@@ -57,6 +57,22 @@ async def update_system_settings(
             detail="No settings key-value pairs provided.",
         )
 
+    numeric_keywords = ("timeout", "days", "attempts", "retries", "minutes", "port", "interval", "max_")
+    for k, v in settings_in.settings.items():
+        if any(kw in k.lower() for kw in numeric_keywords):
+            try:
+                val_num = float(v)
+                if val_num < 0:
+                    raise HTTPException(
+                        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                        detail=f"Setting '{k}' cannot be negative.",
+                    )
+            except ValueError:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=f"Setting '{k}' requires a numeric value.",
+                )
+
     keys = list(settings_in.settings.keys())
     res = await db.execute(select(SystemSettings).where(SystemSettings.key.in_(keys)))
     existing_settings = {s.key: s for s in res.scalars().all()}

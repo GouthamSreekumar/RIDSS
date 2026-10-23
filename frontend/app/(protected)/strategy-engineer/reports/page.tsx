@@ -249,8 +249,15 @@ export default function StrategyReportsPage() {
                   <label className="block text-slate-400 mb-1">Driver code</label>
                   <input
                     type="text"
+                    maxLength={3}
+                    placeholder="e.g. VER"
                     value={formDriverCode}
-                    onChange={(e) => setFormDriverCode(e.target.value.toUpperCase())}
+                    onKeyDown={(e) => {
+                      if (!/[a-zA-Z]/.test(e.key) && !['Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.key)) {
+                        e.preventDefault();
+                      }
+                    }}
+                    onChange={(e) => setFormDriverCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3))}
                     className="w-full border border-slate-800 bg-slate-950 px-3 py-2 text-slate-100 focus:border-amber-400 focus:outline-none font-bold"
                     required
                   />

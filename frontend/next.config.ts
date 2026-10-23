@@ -1,6 +1,11 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  allowedDevOrigins: [
+    "ridss.gouthamsreekumar.dev",
+    "*.gouthamsreekumar.dev",
+    "localhost",
+  ],
   /**
    * Proxy /api/** to FastAPI backend during development.
    * In production, configure your reverse proxy (nginx, Caddy, etc.) to

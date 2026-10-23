@@ -180,14 +180,14 @@ class LapNoteResponse(BaseModel):
 
 # ── Saved Comparison Schemas ────────────────────────────────────────────────
 class SavedComparisonCreate(BaseModel):
-    season: int = Field(..., ge=2020)
+    season: int = Field(..., ge=1950, le=2100)
     circuit: str = Field(..., min_length=1)
     session_type: str = Field("Race")
     driver_a: str = Field(...)
     lap_a: int = Field(..., ge=1)
     driver_b: Optional[str] = None
-    season_b: Optional[int] = None
-    lap_b: Optional[int] = None
+    season_b: Optional[int] = Field(None, ge=1950, le=2100)
+    lap_b: Optional[int] = Field(None, ge=1)
     comparison_type: str = Field("driver_vs_driver", description="driver_vs_driver or cross_season")
     label: Optional[str] = None
 

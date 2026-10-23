@@ -9,14 +9,14 @@ from app.schemas.user import UserResponse
 
 class TeamCreate(BaseModel):
     team_name: str = Field(..., min_length=2, max_length=100)
-    principal: Optional[str] = None
+    principal: Optional[str] = Field(None, pattern=r"^[A-Za-z\s'-]*$")
     headquarters: Optional[str] = None
     fastf1_team_name: Optional[str] = Field(None, min_length=1, max_length=255)
 
 
 class TeamUpdate(BaseModel):
     team_name: Optional[str] = Field(None, min_length=2, max_length=100)
-    principal: Optional[str] = None
+    principal: Optional[str] = Field(None, pattern=r"^[A-Za-z\s'-]*$")
     headquarters: Optional[str] = None
     fastf1_team_name: Optional[str] = Field(None, min_length=1, max_length=255)
 

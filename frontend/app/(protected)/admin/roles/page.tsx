@@ -30,7 +30,9 @@ function CreateRoleModal({ onClose }: { onClose: () => void }) {
   const [touched, setTouched] = useState(false);
   const [err, setErr] = useState("");
 
-  const isNameValid = roleName.trim().length >= 2;
+  const NAME_REGEX = /^[A-Za-z\s'-]+$/;
+  const isNameFormatValid = roleName.trim().length === 0 || NAME_REGEX.test(roleName.trim());
+  const isNameValid = roleName.trim().length >= 2 && NAME_REGEX.test(roleName.trim());
 
   const mutation = useMutation({
     mutationFn: () => createRole({ role_name: roleName.trim(), description: description.trim() || undefined }),
@@ -47,7 +49,11 @@ function CreateRoleModal({ onClose }: { onClose: () => void }) {
     e.preventDefault();
     setTouched(true);
     if (!isNameValid) {
-      setErr("Role name must be at least 2 characters.");
+      setErr(
+        !isNameFormatValid
+          ? "Role name can only contain alphabets (letters, spaces, hyphens)."
+          : "Role name must be at least 2 characters."
+      );
       return;
     }
     setErr("");
@@ -91,15 +97,24 @@ function CreateRoleModal({ onClose }: { onClose: () => void }) {
               placeholder="e.g. Data Analyst"
               value={roleName}
               onBlur={() => setTouched(true)}
+              onKeyDown={(e) => {
+                if (!/[a-zA-Z\s'-]/.test(e.key) && !['Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.key)) {
+                  e.preventDefault();
+                }
+              }}
               onChange={e => {
+                const val = e.target.value.replace(/[^a-zA-Z\s'-]/g, '');
                 setTouched(true);
-                setRoleName(e.target.value);
+                setRoleName(val);
               }}
               required
             />
             {touched && !isNameValid && (
               <p className="mt-1 flex items-center gap-1 text-xs text-amber-400">
-                <AlertCircle size={12} /> Role name must be at least 2 characters.
+                <AlertCircle size={12} />
+                {!isNameFormatValid
+                  ? "Role name can only contain alphabets (letters, spaces, hyphens)."
+                  : "Role name must be at least 2 characters."}
               </p>
             )}
           </div>
@@ -151,7 +166,9 @@ function DuplicateRoleModal({
   const [touched, setTouched] = useState(false);
   const [err, setErr] = useState("");
 
-  const isNameValid = newRoleName.trim().length >= 2;
+  const NAME_REGEX = /^[A-Za-z\s'-]+$/;
+  const isNameFormatValid = newRoleName.trim().length === 0 || NAME_REGEX.test(newRoleName.trim());
+  const isNameValid = newRoleName.trim().length >= 2 && NAME_REGEX.test(newRoleName.trim());
 
   const mutation = useMutation({
     mutationFn: () => duplicateRole(sourceRole.role_id, { new_role_name: newRoleName.trim(), description: description.trim() || undefined }),
@@ -168,7 +185,11 @@ function DuplicateRoleModal({
     e.preventDefault();
     setTouched(true);
     if (!isNameValid) {
-      setErr("New role name must be at least 2 characters.");
+      setErr(
+        !isNameFormatValid
+          ? "Role name can only contain alphabets (letters, spaces, hyphens)."
+          : "New role name must be at least 2 characters."
+      );
       return;
     }
     setErr("");
@@ -215,15 +236,24 @@ function DuplicateRoleModal({
               placeholder="e.g. Junior Race Engineer"
               value={newRoleName}
               onBlur={() => setTouched(true)}
+              onKeyDown={(e) => {
+                if (!/[a-zA-Z\s'-]/.test(e.key) && !['Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.key)) {
+                  e.preventDefault();
+                }
+              }}
               onChange={e => {
+                const val = e.target.value.replace(/[^a-zA-Z\s'-]/g, '');
                 setTouched(true);
-                setNewRoleName(e.target.value);
+                setNewRoleName(val);
               }}
               required
             />
             {touched && !isNameValid && (
               <p className="mt-1 flex items-center gap-1 text-xs text-amber-400">
-                <AlertCircle size={12} /> Role name must be at least 2 characters.
+                <AlertCircle size={12} />
+                {!isNameFormatValid
+                  ? "Role name can only contain alphabets (letters, spaces, hyphens)."
+                  : "Role name must be at least 2 characters."}
               </p>
             )}
           </div>

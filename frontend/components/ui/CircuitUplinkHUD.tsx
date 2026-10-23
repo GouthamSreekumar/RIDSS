@@ -28,38 +28,76 @@ export function CircuitUplinkHUD({
 }: CircuitUplinkHUDProps) {
   const [isOnline, setIsOnline] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
-  const [pingMs, setPingMs] = useState(24);
-  const [packetCount, setPacketCount] = useState(1420);
+  const [pingMs, setPingMs] = useState(12);
+  const [packetCount, setPacketCount] = useState(1);
 
-  // Monitor network status
+  // Measure real HTTP roundtrip latency and packet count from RIDSS backend
   useEffect(() => {
-    setIsOnline(typeof navigator !== "undefined" ? navigator.onLine : true);
+    let isMounted = true;
 
-    const handleOnline = () => setIsOnline(true);
+    const checkPing = async () => {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        if (isMounted) setIsOnline(false);
+        return;
+      }
+
+      const start = performance.now();
+      try {
+        const res = await fetch("/api/v1/ping", { cache: "no-store" });
+        if (res.ok) {
+          const latency = Math.round(performance.now() - start);
+          if (isMounted) {
+            setPingMs(Math.max(1, latency));
+            setIsOnline(true);
+            setPacketCount((prev) => prev + 1);
+          }
+        } else {
+          if (isMounted) setIsOnline(false);
+        }
+      } catch {
+        if (isMounted) setIsOnline(false);
+      }
+    };
+
+    // Immediate initial check
+    checkPing();
+
+    const handleOnline = () => {
+      setIsOnline(true);
+      checkPing();
+    };
     const handleOffline = () => setIsOnline(false);
 
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
 
-    // Subtle realistic heartbeat jitter for telemetry link simulation
-    const interval = setInterval(() => {
-      setPingMs((prev) => Math.max(16, Math.min(38, prev + (Math.floor(Math.random() * 7) - 3))));
-      setPacketCount((prev) => prev + Math.floor(Math.random() * 5) + 1);
-    }, 3000);
+    // Heartbeat ping interval every 3.5 seconds
+    const interval = setInterval(checkPing, 3500);
 
     return () => {
+      isMounted = false;
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
       clearInterval(interval);
     };
   }, []);
 
-  const handleManualSync = () => {
+  const handleManualSync = async () => {
     setIsSyncing(true);
     if (onRefresh) onRefresh();
-    setTimeout(() => {
+    const start = performance.now();
+    try {
+      const res = await fetch("/api/v1/ping", { cache: "no-store" });
+      if (res.ok) {
+        setPingMs(Math.max(1, Math.round(performance.now() - start)));
+        setIsOnline(true);
+        setPacketCount((prev) => prev + 1);
+      }
+    } catch {
+      setIsOnline(false);
+    } finally {
       setIsSyncing(false);
-    }, 1200);
+    }
   };
 
   // ── Compact Sidebar Variant ──────────────────────────────────────────────

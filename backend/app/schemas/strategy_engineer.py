@@ -259,12 +259,12 @@ class RaceStrategyCreate(BaseModel):
     Creates a strategy plan for an UPCOMING race in the current season.
     `season` and `round` are resolved server-side from the selected upcoming event.
     """
-    season: int = Field(..., description="Current season year")
+    season: int = Field(..., ge=1950, le=2100, description="Current season year")
     round: int = Field(..., ge=1, description="Race round number within the season")
-    driver_code: Optional[str] = Field(None, description="Target driver code e.g. VER")
+    driver_code: Optional[str] = Field(None, pattern=r"^[A-Z]{2,3}$", description="Target driver code e.g. VER")
     title: Optional[str] = Field(None, description="Strategy plan title e.g. 2-Stop Soft-Medium-Hard")
     total_laps: Optional[int] = Field(
-        None, ge=1,
+        None, ge=1, le=200,
         description="Total race distance in laps; defaults to most recent edition of the event if omitted"
     )
     plan: List[StintPlan] = Field(..., min_length=1, description="Stint-by-stint strategy plan")
@@ -296,7 +296,7 @@ class RaceStrategyResponse(BaseModel):
 
 class StrategyReportCreate(BaseModel):
     session_id: str = Field(..., description="Session identifier e.g. 2024_Monaco_Race")
-    driver_code: Optional[str] = Field(None, description="Driver abbreviation code")
+    driver_code: Optional[str] = Field(None, pattern=r"^[A-Z]{2,3}$", description="Driver abbreviation code")
     driver_id: Optional[str] = Field(None, description="Driver database UUID")
     tire_degradation_summary: str = Field(..., description="Summary of tire degradation analysis")
     pit_window_reasoning: str = Field(..., description="Pit-window calculation and reasoning")

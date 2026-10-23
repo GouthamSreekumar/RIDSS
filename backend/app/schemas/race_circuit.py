@@ -8,13 +8,13 @@ from pydantic import BaseModel, ConfigDict, Field
 
 class CircuitCreate(BaseModel):
     circuit_name: str = Field(..., min_length=2, max_length=100)
-    country: str = Field(..., min_length=2, max_length=100)
+    country: str = Field(..., min_length=2, max_length=100, pattern=r"^[A-Za-z\s'-]+$")
     length: float = Field(..., gt=0)  # Length in km
 
 
 class CircuitUpdate(BaseModel):
     circuit_name: Optional[str] = Field(None, min_length=2, max_length=100)
-    country: Optional[str] = None
+    country: Optional[str] = Field(None, pattern=r"^[A-Za-z\s'-]+$")
     length: Optional[float] = Field(None, gt=0)
 
 

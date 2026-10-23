@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, Suspense } from "react";
+import { useState, useEffect, Suspense } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
@@ -395,7 +395,7 @@ function SessionLapChart({
                   router.push(
                     `/race-engineer/telemetry/${encodeURIComponent(sessionType)}/${encodeURIComponent(
                       currentDriverCode
-                    )}/${lap.lap_number}?circuit=${encodeURIComponent(circuit)}&season=${season}`
+                    )}/${lap.lap_number}?circuit=${encodeURIComponent(circuit)}&season=${season}&session_type=${encodeURIComponent(sessionType)}`
                   )
                 }
                 className="cursor-pointer group"
@@ -602,6 +602,16 @@ function TelemetryOverviewPageContent() {
     staleTime: 10 * 60 * 1000,
   });
 
+  // Auto-sync circuit when dynamic circuits list updates
+  useEffect(() => {
+    if (dynamicCircuits && dynamicCircuits.length > 0) {
+      const exists = dynamicCircuits.some((c) => c.circuit_name.toLowerCase() === circuit.toLowerCase());
+      if (!exists) {
+        setCircuit(dynamicCircuits[0].circuit_name);
+      }
+    }
+  }, [dynamicCircuits, circuit]);
+
   // Fetch Session Overview (Tier 1)
   const { data: overview, isLoading, isError, error, refetch } = useQuery<SessionOverview>({
     queryKey: ["sessionOverview", season, circuit, sessionType],
@@ -611,6 +621,7 @@ function TelemetryOverviewPageContent() {
       });
       return res.data;
     },
+    enabled: !!season && !!circuit && !!sessionType,
     staleTime: 5 * 60 * 1000,
   });
 
@@ -664,10 +675,7 @@ function TelemetryOverviewPageContent() {
             <label className="block text-[11px] font-semibold text-slate-400 mb-1 font-sans">Season year</label>
             <select
               value={season}
-              onChange={(e) => {
-                setSeason(Number(e.target.value));
-                setCircuit("");
-              }}
+              onChange={(e) => setSeason(Number(e.target.value))}
               className="w-full border border-slate-700 bg-slate-900 px-3 py-1.5 text-slate-100 focus:border-cyan-400 focus:outline-none"
             >
               {[2023, 2024, 2025, 2026].map((y) => (
@@ -1016,7 +1024,7 @@ function TelemetryOverviewPageContent() {
                             </td>
                             <td className="py-3 px-4 text-right">
                               <Link
-                                href={`/race-engineer/telemetry/${encodeURIComponent(sessionType)}/${encodeURIComponent(currentDriverCode)}/${lap.lap_number}?circuit=${encodeURIComponent(circuit)}&season=${season}`}
+                                href={`/race-engineer/telemetry/${encodeURIComponent(sessionType)}/${encodeURIComponent(currentDriverCode)}/${lap.lap_number}?circuit=${encodeURIComponent(circuit)}&season=${season}&session_type=${encodeURIComponent(sessionType)}`}
                                 className="inline-flex items-center gap-1 border border-cyan-400/40 bg-slate-900 px-2.5 py-1 text-[11px] font-mono text-cyan-400 hover:bg-cyan-400 hover:text-slate-950 transition-colors"
                               >
                                 Inspect <ArrowRight size={11} />

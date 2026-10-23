@@ -83,6 +83,12 @@ export default function TeamProfilePage() {
       return;
     }
 
+    const NAME_REGEX = /^[A-Za-z\s'-]+$/;
+    if (form.principal && form.principal.trim().length > 0 && !NAME_REGEX.test(form.principal.trim())) {
+      setErrorMessage("Principal name can only contain alphabetic characters (letters, spaces, hyphens).");
+      return;
+    }
+
     updateMutation.mutate({
       team_name: form.team_name.trim(),
       principal: form.principal?.trim() || undefined,
@@ -209,7 +215,7 @@ export default function TeamProfilePage() {
                       <label htmlFor="principal" className={labelCls}>
                         Team Principal
                       </label>
-                      {form.principal && form.principal.trim().length >= 2 && (
+                      {form.principal && form.principal.trim().length >= 2 && /^[A-Za-z\s'-]+$/.test(form.principal.trim()) && (
                         <span className="flex items-center gap-1 text-[11px] font-medium text-success-green">
                           <CheckCircle2 size={12} /> Valid
                         </span>
@@ -219,21 +225,33 @@ export default function TeamProfilePage() {
                       id="principal"
                       type="text"
                       className={`w-full rounded-lg border bg-graphite-800 px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-600 focus:outline-none transition-all ${
-                        form.principal && form.principal.trim().length < 2
+                        form.principal && (form.principal.trim().length < 2 || !/^[A-Za-z\s'-]+$/.test(form.principal.trim()))
                           ? "border-amber-500/60 bg-amber-500/5 focus:border-amber-500"
-                          : form.principal && form.principal.trim().length >= 2
+                          : form.principal && form.principal.trim().length >= 2 && /^[A-Za-z\s'-]+$/.test(form.principal.trim())
                           ? "border-emerald-500/60 bg-emerald-500/5 focus:border-emerald-500"
                           : "border-slate-700 hover:border-slate-500 focus:border-ferrari-red focus:ring-1 focus:ring-ferrari-red"
                       }`}
                       placeholder="e.g. Christian Horner"
                       value={form.principal ?? ""}
-                      onChange={(e) => setForm((prev) => ({ ...prev, principal: e.target.value }))}
+                      onKeyDown={(e) => {
+                        if (!/[a-zA-Z\s'-]/.test(e.key) && !['Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.key)) {
+                          e.preventDefault();
+                        }
+                      }}
+                      onChange={(e) => {
+                        const val = e.target.value.replace(/[^a-zA-Z\s'-]/g, '');
+                        setForm((prev) => ({ ...prev, principal: val }));
+                      }}
                     />
-                    {form.principal && form.principal.trim().length < 2 && (
+                    {form.principal && !/^[A-Za-z\s'-]+$/.test(form.principal.trim()) ? (
+                      <p className="mt-1 text-xs text-amber-400 flex items-center gap-1">
+                        <AlertCircle size={12} /> Principal name can only contain alphabets (letters, spaces, hyphens).
+                      </p>
+                    ) : form.principal && form.principal.trim().length < 2 ? (
                       <p className="mt-1 text-xs text-amber-400 flex items-center gap-1">
                         <AlertCircle size={12} /> Principal name must be at least 2 characters if provided.
                       </p>
-                    )}
+                    ) : null}
                   </div>
 
                   <div>
