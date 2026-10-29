@@ -15,6 +15,7 @@ import {
   Trophy,
 } from "lucide-react";
 import { fetchDashboard } from "@/features/admin/api/adminApi";
+import { useLoginTransition } from "@/features/auth/context/LoginTransitionContext";
 
 // ── Framer Motion variants ─────────────────────────────────────────────────────
 const containerVariants = {
@@ -109,6 +110,7 @@ function formatRelative(dateStr: string) {
 // ── Page ───────────────────────────────────────────────────────────────────────
 
 export default function AdminOverviewPage() {
+  const { phase } = useLoginTransition();
   const { data, isLoading, isError } = useQuery({
     queryKey: ["admin-dashboard"],
     queryFn: fetchDashboard,
@@ -135,7 +137,12 @@ export default function AdminOverviewPage() {
   const health = data.system_health;
 
   return (
-    <motion.div variants={containerVariants} initial="hidden" animate="visible" className="space-y-8">
+    <motion.div
+      variants={containerVariants}
+      initial={phase === "idle" ? "hidden" : "visible"}
+      animate="visible"
+      className="space-y-8"
+    >
       {/* ── Page Header ── */}
       <motion.div variants={itemVariants}>
         <h1 className="text-2xl font-bold text-slate-100">Platform Overview</h1>

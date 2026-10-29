@@ -101,3 +101,15 @@ body {
   background: oklch(from var(--color-ferrari-red) l c h / 0.3);
   color: var(--color-slate-100);
 }
+
+/* ─── Hide Next.js Dev Support Bubble Overlay ────────────────────────────── */
+nextjs-portal,
+[data-nextjs-dev-tools],
+#nextjs-dev-tools,
+[data-nextjs-toast],
+div[data-nextjs-toast] {
+  display: none !important;
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}

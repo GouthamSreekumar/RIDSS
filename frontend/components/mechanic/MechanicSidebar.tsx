@@ -44,7 +44,7 @@ export function MechanicSidebar() {
     try {
       await logoutUser();
     } finally {
-      router.replace("/login");
+      window.location.href = "/login";
     }
   };
 

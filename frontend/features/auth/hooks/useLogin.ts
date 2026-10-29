@@ -36,7 +36,11 @@ interface UseLoginReturn {
   isSuccess: boolean;
 }
 
-export function useLogin(): UseLoginReturn {
+interface UseLoginOptions {
+  onSuccess?: (data: LoginResponse) => void;
+}
+
+export function useLogin(options?: UseLoginOptions): UseLoginReturn {
   const router = useRouter();
   const queryClient = useQueryClient();
 
@@ -46,10 +50,13 @@ export function useLogin(): UseLoginReturn {
       // Invalidate any stale /me query so role checks are fresh
       queryClient.invalidateQueries({ queryKey: ["me"] });
 
-      const route = getRouteForRole(data.role);
-      // router.push for a client-side redirect — no full page reload
-      router.push(route);
-
+      if (options?.onSuccess) {
+        options.onSuccess(data);
+      } else {
+        const route = getRouteForRole(data.role);
+        // router.push for a client-side redirect — no full page reload
+        router.push(route);
+      }
     },
     // onError intentionally omitted — error is read via mutation.error below
     // to avoid stale closure issues if the component re-renders.

@@ -6,6 +6,7 @@ import {
   AlertCircle,
   Bell,
   CheckCircle2,
+  CheckCheck,
   ChevronRight,
   Clock,
   ExternalLink,
@@ -52,6 +53,19 @@ export default function DriverNotificationsPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["driverNotifications"] });
       queryClient.invalidateQueries({ queryKey: ["driverDashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["unread-notifications-count"] });
+    },
+  });
+
+  const markAllReadMutation = useMutation({
+    mutationFn: async () => {
+      const res = await axiosInstance.post("/api/v1/driver/notifications/read-all");
+      return res.data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["driverNotifications"] });
+      queryClient.invalidateQueries({ queryKey: ["driverDashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["unread-notifications-count"] });
     },
   });
 
@@ -119,10 +133,21 @@ export default function DriverNotificationsPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 font-mono text-xs">
+        <div className="flex items-center gap-3 font-mono text-xs">
           <span className="border border-slate-800 bg-slate-950 px-3 py-1.5 text-slate-300">
             Unread: <strong className="text-amber tabular-nums">{unreadCount}</strong>
           </span>
+          {unreadCount > 0 && (
+            <button
+              onClick={() => markAllReadMutation.mutate()}
+              disabled={markAllReadMutation.isPending}
+              className="inline-flex items-center gap-1.5 border border-amber/40 bg-amber/10 px-3 py-1.5 text-xs font-semibold text-amber hover:bg-amber/20 hover:border-amber transition-all disabled:opacity-50 cursor-pointer"
+              title="Mark all notifications as read"
+            >
+              <CheckCheck size={14} className="text-amber" />
+              <span>{markAllReadMutation.isPending ? "Marking..." : "Mark all as read"}</span>
+            </button>
+          )}
         </div>
       </div>
 

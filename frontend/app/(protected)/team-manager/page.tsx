@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useTeamDashboard } from "@/features/team-manager/api/teamManagerApi";
+import { useLoginTransition } from "@/features/auth/context/LoginTransitionContext";
 
 // ── Motion Variants ────────────────────────────────────────────────────────────
 const containerVariants = {
@@ -94,6 +95,7 @@ function formatRelativeTime(dateStr: string) {
 
 // ── Dashboard Page ─────────────────────────────────────────────────────────────
 export default function TeamManagerDashboardPage() {
+  const { phase } = useLoginTransition();
   const { data, isLoading, isError } = useTeamDashboard();
 
   if (isLoading) {
@@ -120,7 +122,12 @@ export default function TeamManagerDashboardPage() {
   const hasUnpaired = data.unassigned_drivers_count > 0 || data.unassigned_vehicles_count > 0;
 
   return (
-    <motion.div variants={containerVariants} initial="hidden" animate="visible" className="space-y-6">
+    <motion.div
+      variants={containerVariants}
+      initial={phase === "idle" ? "hidden" : "visible"}
+      animate="visible"
+      className="space-y-6"
+    >
       {/* Header */}
       <motion.div variants={itemVariants} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-800 pb-5">
         <div>

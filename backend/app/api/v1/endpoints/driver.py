@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -367,3 +367,21 @@ async def mark_notification_as_read(
     await db.refresh(notification)
 
     return NotificationResponse.model_validate(notification)
+
+
+# ── 7. Mark All Notifications as Read for Driver ──────────────────────────────
+@router.post("/notifications/read-all")
+async def mark_all_driver_notifications_as_read(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("notifications:own")),
+) -> dict:
+    stmt = (
+        update(Notification)
+        .where(Notification.user_id == current_user.user_id)
+        .where(Notification.status == NotificationStatus.UNREAD.value)
+        .values(status=NotificationStatus.READ.value)
+    )
+    res = await db.execute(stmt)
+    await db.commit()
+    return {"updated": res.rowcount, "message": "All notifications marked as read."}
+

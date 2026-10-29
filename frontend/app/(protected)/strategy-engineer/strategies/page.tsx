@@ -232,6 +232,7 @@ export default function RaceStrategiesPage() {
         return res.data;
       },
       enabled: isCompareModalOpen && selectedStrategyIds.length >= 2,
+      meta: { blocking: false },
     });
 
   // ── Mutations ─────────────────────────────────────────────────────────────────

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <rect width="64" height="64" rx="16" fill="#0D0E12" stroke="#E10600" stroke-width="2.5"/>
+  <!-- F1 Red racing slash -->
+  <polygon points="12,48 22,16 31,16 21,48" fill="#E10600"/>
+  <!-- Telemetry Pulse Line (Glow) -->
+  <polyline points="26,36 32,36 37,20 43,47 49,30 54,36 60,36" 
+            fill="none" stroke="#00F0FF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Telemetry Pulse Line (Core White) -->
+  <polyline points="26,36 32,36 37,20 43,47 49,30 54,36 60,36" 
+            fill="none" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

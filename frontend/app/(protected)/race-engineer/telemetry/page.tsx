@@ -623,6 +623,7 @@ function TelemetryOverviewPageContent() {
     },
     enabled: !!season && !!circuit && !!sessionType,
     staleTime: 5 * 60 * 1000,
+    meta: { blocking: false },
   });
 
   const availableDrivers = overview ? Object.keys(overview.driver_lap_summaries) : [];

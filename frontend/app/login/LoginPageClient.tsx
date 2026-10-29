@@ -17,13 +17,14 @@
  */
 
 import { motion } from "framer-motion";
-import { Activity, ChevronRight, Shield } from "lucide-react";
+import { Activity } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
 import { LoginForm } from "@/components/forms/LoginForm";
 import { fetchMe } from "@/features/auth/api/authApi";
-import { getRouteForRole } from "@/features/auth/schemas/loginSchema";
+import { useLoginTransition } from "@/features/auth/context/LoginTransitionContext";
+import { getRouteForRole, type LoginResponse } from "@/features/auth/schemas/loginSchema";
 
 // ── Framer Motion variants ────────────────────────────────────────────────────
 const containerVariants = {
@@ -39,18 +40,9 @@ const itemVariants = {
   visible: { opacity: 1, y: 0, transition: { duration: 0.45, ease: "easeOut" as const } },
 } as const;
 
-// ── Role display metadata ─────────────────────────────────────────────────────
-const ROLES_DISPLAY = [
-  "Administrator",
-  "Team Manager",
-  "Race Engineer",
-  "Strategy Engineer",
-  "Mechanic",
-  "Driver",
-];
-
 export default function LoginPageClient() {
   const router = useRouter();
+  const { startLoginTransition } = useLoginTransition();
 
   // Redirect already-authenticated users
   useEffect(() => {
@@ -64,9 +56,18 @@ export default function LoginPageClient() {
       });
   }, [router]);
 
+  const handleLoginSuccess = (data: LoginResponse) => {
+    const route = getRouteForRole(data.role);
+    startLoginTransition(route);
+    router.replace(route);
+  };
 
   return (
-    <main
+    <>
+      {/* ── Preload SVG to avoid empty flashes ─────────────────────────────── */}
+      <link rel="preload" href="/brand/logo.svg" as="image" type="image/svg+xml" />
+
+      <main
       className="relative min-h-screen overflow-hidden bg-graphite flex items-center justify-center p-4"
       aria-labelledby="login-heading"
     >
@@ -106,11 +107,8 @@ export default function LoginPageClient() {
                 <Activity size={20} className="text-ferrari-red" aria-hidden="true" />
               </div>
               <div>
-                <div className="flex items-center gap-1.5">
+                <div>
                   <span className="text-lg font-bold tracking-tight text-slate-100">RIDSS</span>
-                  <span className="rounded-sm bg-ferrari-red/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-widest text-ferrari-red ring-1 ring-ferrari-red/20">
-                    v1
-                  </span>
                 </div>
                 <p className="text-[11px] text-slate-500 tracking-wide">
                   Race Intelligence Decision Support
@@ -133,39 +131,12 @@ export default function LoginPageClient() {
 
             {/* ── Form ──────────────────────────────────────────────────── */}
             <motion.div variants={itemVariants}>
-              <LoginForm />
+              <LoginForm onSuccess={handleLoginSuccess} />
             </motion.div>
           </div>
-
-          {/* ── Footer ────────────────────────────────────────────────────── */}
-          <motion.div
-            variants={itemVariants}
-            className="border-t border-slate-800/50 px-8 py-5 sm:px-10"
-          >
-            <div className="flex items-center gap-2 text-xs text-slate-600">
-              <Shield size={11} aria-hidden="true" />
-              <span>Protected by JWT · httpOnly cookies · Strict CSP</span>
-            </div>
-          </motion.div>
         </div>
-
-        {/* ── Role indicator strip ─────────────────────────────────────── */}
-        <motion.div
-          variants={itemVariants}
-          className="mt-4 flex flex-wrap items-center justify-center gap-1.5"
-          aria-label="Authorized user roles"
-        >
-          {ROLES_DISPLAY.map((role) => (
-            <span
-              key={role}
-              className="flex items-center gap-1 rounded-full border border-slate-800 bg-slate-900/60 px-2.5 py-1 text-[10px] text-slate-600 backdrop-blur-sm"
-            >
-              <ChevronRight size={8} aria-hidden="true" className="text-ferrari-red/60" />
-              {role}
-            </span>
-          ))}
-        </motion.div>
       </motion.div>
     </main>
+    </>
   );
 }

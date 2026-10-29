@@ -6,7 +6,8 @@
 ## Table of Contents
 
 1. [Project Overview](#1-project-overview)
-2. [Architecture](#2-architecture)
+2. [Architecture & Collaboration Diagram](#2-architecture)
+   - [UML Collaboration Diagram](#uml-collaboration-diagram)
 3. [Tech Stack](#3-tech-stack)
 4. [Authentication & Security](#4-authentication--security)
 5. [Database Schema](#5-database-schema)
@@ -85,6 +86,45 @@ Key capabilities include:
 5. RBAC permission is checked against the in-memory `RBACCacheEngine`
 6. Data is queried from PostgreSQL via SQLAlchemy async session
 7. Response is returned to the frontend
+
+### UML Collaboration Diagram
+
+The collaboration (communication) diagram models the structural interaction between the key actors, system layers, and database during race operations and telemetry analysis.
+
+![RIDSS UML Collaboration Diagram](./ridss_collaboration_diagram.png)
+
+```
+                       ┌─────────────────┐
+                       │  Race Engineer  │
+                       └────────┬────────┘
+                             ▲  │  ▲
+              (2, 4, 7) ↗    │  │  │    ↘ (5, 8)
+                             │  │  │    ↖ (9)
+              (1, 3, 6) ↙    │  │  │
+                             ▼  ▼  ▼
+             ┌──────────┐                 ┌──────────┐
+             │ Database │────────────────▶│  Driver  │
+             └──────────┘    (10: Sync)   └──────────┘
+```
+
+#### Numbered Interaction Sequence
+
+| Step | Message / Action | Direction | Description |
+|:---:|:---|:---:|:---|
+| **`1`** | `Submit Login Request` | `Race Engineer ➔ Database` | Race Engineer logs into the platform with credentials. |
+| **`2`** | `Verify Credentials & Grant Access` | `Database ➔ Race Engineer` | Backend validates password hash, assigns session, and sets JWT cookie. |
+| **`3`** | `Query Lap Telemetry` | `Race Engineer ➔ Database` | Engineer requests high-resolution lap telemetry for a Grand Prix session. |
+| **`4`** | `Return Speed, Throttle & Deltas` | `Database ➔ Race Engineer` | Telemetry provider downsamples arrays and returns speed, throttle, and delta curves. |
+| **`5`** | `Share Lap Delta Analysis` | `Race Engineer ➔ Driver` | Engineer shares corner-by-corner pace deltas and sector times with the driver. |
+| **`6`** | `Save Lap Notes & Annotations` | `Race Engineer ➔ Database` | Engineer attaches qualitative notes (e.g. corner oversteer) to specific laps in DB. |
+| **`7`** | `Provide Session Laps Overview` | `Database ➔ Race Engineer` | System updates and displays the aggregated session overview and lap summaries. |
+| **`8`** | `Issue Engineering Report` | `Race Engineer ➔ Driver` | Engineer generates and transmits an official engineering stint/session report. |
+| **`9`** | `Receive Driver Feedback` | `Driver ➔ Race Engineer` | Driver reviews debrief and submits feedback on tire wear and car balance. |
+| **`10`** | `Sync Stint Data & Session History` | `Database ➔ Driver` | Stint history, lap metrics, and team notifications sync to the Driver portal. |
+
+The diagram graphic is available in the repository root as:
+- [`ridss_collaboration_diagram.png`](./ridss_collaboration_diagram.png) (Lossless 300 DPI)
+- [`ridss_collaboration_diagram.jpg`](./ridss_collaboration_diagram.jpg)
 
 ---
 
@@ -168,7 +208,7 @@ Guarded route prefixes: `/admin/**`, `/team-manager/**`, `/race-engineer/**`, `/
 
 ## 5. Database Schema
 
-All primary keys are UUIDs. Managed with Alembic (10 migrations as of latest build).
+All primary keys are UUIDs. Managed with Alembic (11 migrations as of latest build).
 
 ### Core Tables
 

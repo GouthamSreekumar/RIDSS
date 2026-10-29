@@ -106,7 +106,10 @@ async def login(
     user = result.scalar_one_or_none()
 
     if user is None:
-        verify_password("__dummy__", "$2b$12$invalidhash000000000000000000000000000000000000000000000")
+        try:
+            verify_password("__dummy__", "$2b$12$/0595FZjeQoqXF5mlRaQYup/i5jDMs5BjhLWhFi46hXf6XzgjMlAO")
+        except Exception:
+            pass
         raise _auth_failure
 
     if not verify_password(credentials.password.get_secret_value(), user.hashed_password):

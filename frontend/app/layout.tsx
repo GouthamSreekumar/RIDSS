@@ -16,6 +16,14 @@ export const metadata: Metadata = {
   },
   description:
     "Enterprise F1 team operations platform providing real-time race intelligence and decision support.",
+  icons: {
+    icon: [
+      { url: "/icon.svg", type: "image/svg+xml" },
+      { url: "/favicon.ico", sizes: "any" },
+    ],
+    shortcut: "/favicon.ico",
+    apple: "/icon.png",
+  },
   robots: { index: false, follow: false },
 };
 

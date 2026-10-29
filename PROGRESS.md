@@ -156,7 +156,38 @@ Last updated: 2026-08-16
 - [x] Multi-team wording and hardcoded team names removed
 - [x] Verified: rename does not break driver matching; other modules unaffected
 
+## Authentication — Branded Full-Screen Login Loading Screen (Red Bull Racing)
+- [x] Copied `logo.svg` to `/public/brand/logo.svg`.
+- [x] Copied `figma-preview.mp4` and `S5_final.png` to `/docs/reference/` (originals preserved at root pending user confirmation).
+- [x] Extracted and analyzed frames from `figma-preview.mp4` with OpenCV to verify motion timing against the reference animation.
+- [x] Built inline SVG React component `components/RedBullLogo.tsx` preserving all Figma IDs (`bull_left`, `bull_right`, `sun`, `word_red`, `word_bull`, `line`, `racing`), viewBox coordinate system, and layers.
+- [x] Built global transition store and provider `features/auth/context/LoginTransitionContext.tsx` with React Context: `{ phase: "idle" | "playing", target: string | null, startedAt: number }` exposing `startLoginTransition(targetPath)` and `useLoginTransition()`.
+- [x] Mounted `<LoginLoadingScreen />` in `LoginTransitionProvider` in `app/providers.tsx` within `app/layout.tsx` at `z-[9999]`, surviving route navigation and unmounting cleanly on completion without trapping focus.
+- [x] Refactored `app/login/LoginPageClient.tsx` to call `startLoginTransition(dashboardPath)` and then `router.replace(dashboardPath)` immediately upon login success, completely covering the screen so the login page is never visible after clicking Sign in.
+- [x] Implemented multi-condition readiness dismissal in `components/LoginLoadingScreen.tsx`:
+  - Animation + hold >= 2.5s since `startedAt`.
+  - `usePathname()` equals or starts with the target dashboard path.
+  - Dashboard first-screen data loaded: `useIsFetching` (excluding non-blocking telemetry) is 0 continuously for 250ms debounced after route mount.
+  - `document.fonts.ready` resolved.
+  - Safety cap: 15s timeout with amber alert ("This is taking longer than usual.") displayed for 1.2s before 500ms fade-out.
+  - Selenium-friendly signal: `data-state="playing"` while active, and `data-state="done"` during exit fade-out.
+- [x] Non-blocking telemetry query tagging (`meta: { blocking: false }`) excluded from `useIsFetching` predicate:
+  - `sessionOverview` in `app/(protected)/race-engineer/telemetry/page.tsx`
+  - `lapTelemetry_v2` in `app/(protected)/race-engineer/telemetry/[session]/[driver]/[lap]/page.tsx`
+  - `comparisonTelemetry_v2` in `app/(protected)/race-engineer/telemetry/[session]/[driver]/[lap]/page.tsx`
+  - `tireAnalysis` in `app/(protected)/strategy-engineer/tire-analysis/page.tsx`
+  - `historicalReview` in `app/(protected)/strategy-engineer/historical/page.tsx`
+  - `strategyComparison` in `app/(protected)/strategy-engineer/strategies/page.tsx`
+- [x] Disabled staggered entrance animations behind loader when arriving from login (`initial={phase === "idle" ? "hidden" : "visible"}`) in `admin/page.tsx` and `team-manager/page.tsx` to eliminate skeleton flicker or movement.
+- [x] Verified with full Selenium test suite `selenium_tests/test_15_login_loading_screen.py` (14/14 tests passing) and `selenium_tests/test_01_login_success.py` (6/6 tests passing):
+  - Slow 3G / delayed query holds loader on screen; never shows login page or empty skeletons.
+  - Normal speed holds >= 2.5s and fades cleanly onto completed dashboards.
+  - All 6 roles route properly; Race Engineer and Strategy Engineer do not wait on telemetry.
+  - Failed login shows no loader; refresh on dashboard shows no loader; back button does not return to login.
 
-
-
-
+### Assumptions:
+1. **Asset retention**: `figma-preview.mp4` and `S5_final.png` were copied to `/docs/reference/` and the root copies retained as instructed until user confirmation.
+2. **Global transition store technology**: Implemented via React Context (`LoginTransitionContext.tsx`) since the project does not use Zustand in `package.json`.
+3. **Workspace messages**: Text under the logo ("Preparing the [Role] workspace") was removed per user request for all users/roles; screen reader accessibility is maintained via `aria-label="Loading"`.
+4. **Non-blocking queries**: Tagged heavy session overview, lap comparison traces, tire degradation, and historical stint review queries in Race Engineer and Strategy Engineer with `meta: { blocking: false }`, while keeping essential first-screen overview queries (`["raceEngineerDashboard"]` and `["strategyEngineerDashboard"]`) blocking so users always land on complete dashboards.
+5. **Timeout proceed behavior**: At 15.0s, the notice displays in amber for 1.2s before initiating the 500ms fade-out and setting phase to `"idle"`.

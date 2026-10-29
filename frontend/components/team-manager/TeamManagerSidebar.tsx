@@ -50,7 +50,7 @@ export function TeamManagerSidebar() {
     try {
       await logoutUser();
     } finally {
-      router.replace("/login");
+      window.location.href = "/login";
     }
   };
 

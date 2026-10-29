@@ -178,6 +178,127 @@ KNOWN_CIRCUIT_MAP: Dict[str, str] = {
 }
 
 
+KNOWN_CIRCUIT_KEYS: Dict[str, int] = {
+    "jeddah": 149,
+    "saudi": 149,
+    "sakhir": 63,
+    "bahrain": 63,
+    "albert park": 10,
+    "melbourne": 10,
+    "australia": 10,
+    "suzuka": 46,
+    "japan": 46,
+    "shanghai": 7,
+    "china": 7,
+    "miami": 151,
+    "imola": 6,
+    "emilia": 6,
+    "monaco": 22,
+    "monte carlo": 22,
+    "villeneuve": 23,
+    "montreal": 23,
+    "canada": 23,
+    "barcelona": 15,
+    "catalunya": 15,
+    "spain": 15,
+    "spielberg": 19,
+    "red bull ring": 19,
+    "austria": 19,
+    "silverstone": 2,
+    "britain": 2,
+    "hungaroring": 4,
+    "budapest": 4,
+    "hungary": 4,
+    "spa": 7,
+    "francorchamps": 7,
+    "belgium": 7,
+    "zandvoort": 55,
+    "netherlands": 55,
+    "monza": 39,
+    "italy": 39,
+    "baku": 144,
+    "azerbaijan": 144,
+    "marina bay": 61,
+    "singapore": 61,
+    "austin": 9,
+    "cota": 9,
+    "americas": 9,
+    "mexico": 65,
+    "rodriguez": 65,
+    "interlagos": 14,
+    "sao paulo": 14,
+    "brazil": 14,
+    "las vegas": 152,
+    "vegas": 152,
+    "lusail": 150,
+    "qatar": 150,
+    "yas marina": 70,
+    "abu dhabi": 70,
+}
+
+KNOWN_CIRCUIT_SECTORS: Dict[str, Tuple[int, int]] = {
+    "jeddah": (12, 22),       # S1 ends before T13, S2 ends at T22
+    "saudi": (12, 22),
+    "albert park": (5, 9),    # S1 ends after T5, S2 ends after T9
+    "melbourne": (5, 9),
+    "australia": (5, 9),
+    "suzuka": (7, 14),        # S1 ends at T7 exit, S2 ends at T14 exit (back straight)
+    "japan": (7, 14),
+    "sakhir": (4, 10),
+    "bahrain": (4, 10),
+    "monaco": (4, 11),
+    "silverstone": (5, 14),
+    "spa": (4, 15),
+    "monza": (3, 7),
+}
+
+# Authentic F1 flat-out corners / gentle kinks per circuit that never feature heavy braking
+KNOWN_FLAT_OUT_CORNERS: Dict[str, set] = {
+    "austria": {2, 5, 8},
+    "spielberg": {2, 5, 8},
+    "red bull ring": {2, 5, 8},
+    "spa": {2, 3, 4, 10, 11, 15, 16, 17},
+    "belgium": {2, 3, 4, 10, 11, 15, 16, 17},
+    "francorchamps": {2, 3, 4, 10, 11, 15, 16, 17},
+    "canada": {5, 11, 12},
+    "montreal": {5, 11, 12},
+    "villeneuve": {5, 11, 12},
+    "miami": {2, 4, 6, 9, 10, 18, 19},
+    "hungary": {3, 4, 7, 10, 11},
+    "hungaroring": {3, 4, 7, 10, 11},
+    "silverstone": {1, 2, 9, 10, 11},
+    "britain": {1, 2, 9, 10, 11},
+    "monza": {3},
+    "italy": {3},
+    "suzuka": {15, 16},
+    "japan": {15, 16},
+    "bahrain": {2, 3, 7, 9, 12},
+    "sakhir": {2, 3, 7, 9, 12},
+    "jeddah": {18, 19, 20, 21, 25, 26},
+    "saudi": {18, 19, 20, 21, 25, 26},
+    "baku": {17, 18, 19, 20},
+    "azerbaijan": {17, 18, 19, 20},
+    "melbourne": {7, 8, 11, 12},
+    "australia": {7, 8, 11, 12},
+    "albert park": {7, 8, 11, 12},
+    "interlagos": {3, 5, 11, 14, 15},
+    "brazil": {3, 5, 11, 14, 15},
+    "zandvoort": {2, 5, 6, 13, 14},
+    "cota": {2, 3, 4, 17, 18},
+    "austin": {2, 3, 4, 17, 18},
+    "americas": {2, 3, 4, 17, 18},
+    "las vegas": {2, 3, 4, 10, 11, 13, 16},
+    "vegas": {2, 3, 4, 10, 11, 13, 16},
+    "yas marina": {2, 3, 4, 8, 10, 11},
+    "abu dhabi": {2, 3, 4, 8, 10, 11},
+}
+
+CIRCUIT_ROTATION_OVERRIDES: Dict[str, float] = {
+    "suzuka": 0.0,
+    "japan": 0.0,
+}
+
+
 def normalize_circuit_name(circuit_name: Any, season: Optional[int] = None) -> str:
     """
     Normalizes any circuit name, track name, city, or country to FastF1's official EventName.
@@ -1087,23 +1208,44 @@ class FastF1TelemetryProvider(AbstractRaceTelemetryProvider):
         s2_s: Optional[float] = None,
         s3_s: Optional[float] = None,
         corners: Optional[List[CornerMarker]] = None,
+        track_x: Optional[List[float]] = None,
+        track_y: Optional[List[float]] = None,
+        mini_sectors: Optional[List[int]] = None,
         n_points: int = 300,
+        circuit_name: Optional[str] = None,
     ) -> List[TelemetryPoint]:
         """Generates a realistic telemetry trace (Speed, RPM, Throttle, Brake, Gear, DRS, X, Y)
-        interpolated smoothly along actual circuit corner coordinates."""
+        interpolated smoothly along authentic circuit coordinates with accurate sector placement."""
         lap_time = float(lap_time_s) if lap_time_s and lap_time_s > 0 else 88.0
-        times = np.linspace(0.0, lap_time, n_points)
+        s1_time = float(s1_s) if s1_s and s1_s > 0 else round(lap_time * 0.33, 3)
+        s2_time = float(s2_s) if s2_s and s2_s > 0 else round(lap_time * 0.34, 3)
         lap_dist = 5400.0
 
         xs = np.zeros(n_points)
         ys = np.zeros(n_points)
-        if corners and len(corners) >= 3:
+        s1_idx = int(n_points * 0.29)
+        s2_idx = int(n_points * 0.67)
+
+        if track_x is not None and track_y is not None and len(track_x) >= 10:
+            tx = np.array(track_x, dtype=float)
+            ty = np.array(track_y, dtype=float)
+            diffs = np.hypot(np.diff(tx), np.diff(ty))
+            cum = np.insert(np.cumsum(diffs), 0, 0.0)
+            tot_len = float(cum[-1]) or 1.0
+            lap_dist = round(tot_len / 10.0, 1) if tot_len > 8500.0 else round(tot_len, 1)
+
+            query_dists = np.linspace(0.0, tot_len, n_points)
+            xs = np.interp(query_dists, cum, tx)
+            ys = np.interp(query_dists, cum, ty)
+        elif corners and len(corners) >= 3:
             try:
                 from scipy.interpolate import splprep, splev
                 cx = [c.x for c in corners]
                 cy = [c.y for c in corners]
-                # Periodic B-spline fitting directly through real circuit corner markers
-                tck, u = splprep([cx, cy], s=0, per=True)
+                # Close the spline loop so FITPACK never drops the last corner
+                cx_closed = cx + [cx[0]]
+                cy_closed = cy + [cy[0]]
+                tck, u = splprep([cx_closed, cy_closed], s=0, per=True)
                 u_new = np.linspace(0.0, 1.0, n_points)
                 xs, ys = splev(u_new, tck)
                 arc_len = float(np.sum(np.hypot(np.diff(xs), np.diff(ys))))
@@ -1135,20 +1277,210 @@ class FastF1TelemetryProvider(AbstractRaceTelemetryProvider):
             ys = 900.0 * np.sin(theta) + 300.0 * np.sin(2 * theta)
             lap_dist = 5200.0
 
+        # Authentic sector boundary index resolution
+        sec_corners = None
+        if circuit_name:
+            low_c = str(circuit_name).lower()
+            for k, sec_tup in KNOWN_CIRCUIT_SECTORS.items():
+                if k in low_c:
+                    sec_corners = sec_tup
+                    break
+
+        if sec_corners and corners:
+            c1_found = next((c for c in corners if c.number == sec_corners[0]), None)
+            c2_found = next((c for c in corners if c.number == sec_corners[1]), None)
+            if c1_found and c2_found:
+                s1_idx = int(np.argmin(np.hypot(xs - c1_found.x, ys - c1_found.y)))
+                s2_idx = int(np.argmin(np.hypot(xs - c2_found.x, ys - c2_found.y)))
+        elif mini_sectors and len(mini_sectors) >= 3 and track_x is not None and len(track_x) >= 10:
+            ms_s1 = mini_sectors[len(mini_sectors) // 3 - 1]
+            ms_s2 = mini_sectors[2 * len(mini_sectors) // 3 - 1]
+            if ms_s1 < len(cum) and ms_s2 < len(cum):
+                s1_idx = int(np.searchsorted(query_dists, cum[ms_s1]))
+                s2_idx = int(np.searchsorted(query_dists, cum[ms_s2]))
+        elif corners and len(corners) >= 10:
+            k1 = min(len(corners) - 2, max(1, int(round(len(corners) * 0.40))))
+            k2 = min(len(corners) - 1, max(k1 + 1, int(round(len(corners) * 0.75))))
+            c1_pos = (corners[k1].x, corners[k1].y)
+            c2_pos = (corners[k2].x, corners[k2].y)
+            s1_idx = int(np.argmin(np.hypot(xs - c1_pos[0], ys - c1_pos[1])))
+            s2_idx = int(np.argmin(np.hypot(xs - c2_pos[0], ys - c2_pos[1])))
+
+        # Enforce valid sector index ordering
+        s1_idx = max(5, min(s1_idx, n_points - 10))
+        s2_idx = max(s1_idx + 5, min(s2_idx, n_points - 5))
+
+        # Piecewise elapsed times matching authentic S1, S2, S3 boundaries
+        t1 = np.linspace(0.0, s1_time, s1_idx + 1)
+        t2 = np.linspace(s1_time, s1_time + s2_time, s2_idx - s1_idx + 1)[1:]
+        t3 = np.linspace(s1_time + s2_time, lap_time, n_points - s2_idx)[1:]
+        times = np.concatenate([t1, t2, t3])
+
         dists = np.linspace(0.0, lap_dist, n_points)
 
-        # Realistic oscillating speed trace with corner braking zones
-        speeds = 215.0 + 85.0 * np.sin(dists / 190.0) + 35.0 * np.cos(dists / 360.0)
-        speeds = np.clip(speeds, 85.0, 328.0)
+        # Physics-anchored speed trace driven by circuit curvature and authentic corner markers
+        # 1. Curvature calculation along the circuit path
+        tx_diff = np.hypot(np.diff(xs), np.diff(ys))
+        tot_chord = float(np.sum(tx_diff)) or 1.0
+        scale_m = lap_dist / tot_chord
+        xm = xs * scale_m
+        ym = ys * scale_m
+
+        dx = np.gradient(xm)
+        dy = np.gradient(ym)
+        ddx = np.gradient(dx)
+        ddy = np.gradient(dy)
+
+        curvature = np.abs(dx * ddy - dy * ddx) / np.maximum((dx**2 + dy**2)**1.5, 1e-6)
+        radius = 1.0 / np.maximum(curvature, 1e-6)
+        # F1 lateral grip limit (~4.0 G = ~39.2 m/s^2)
+        v_target = np.clip(np.sqrt(39.2 * radius) * 3.6, 85.0, 340.0)
+
+        # Lookup flat-out corners for the active circuit
+        flat_set = set()
+        if circuit_name:
+            low_c = str(circuit_name).lower()
+            for k, f_set in KNOWN_FLAT_OUT_CORNERS.items():
+                if k in low_c:
+                    flat_set = f_set
+                    break
+
+        # 2. Authentic corner apex velocity constraints
+        if corners and len(corners) > 0:
+            # First pass: Guarantee full throttle on authentic flat-out corners & gentle kinks
+            for crn in corners:
+                c_num = crn.number
+                c_let = crn.letter or ""
+                idx = int(np.argmin(np.hypot(xs - crn.x, ys - crn.y)))
+                is_flat = (c_num in flat_set) or ("A" in str(c_let).upper())
+                if is_flat:
+                    for offset in range(-6, 7):
+                        k = (idx + offset) % n_points
+                        v_target[k] = 335.0
+
+            # Second pass: Apply physical speed constraints on genuine turns
+            for crn in corners:
+                c_num = crn.number
+                c_let = crn.letter or ""
+                idx = int(np.argmin(np.hypot(xs - crn.x, ys - crn.y)))
+                is_flat = (c_num in flat_set) or ("A" in str(c_let).upper())
+                if is_flat:
+                    continue
+
+                i_prev = (idx - 6) % n_points
+                i_next = (idx + 6) % n_points
+                v1 = np.array([xs[idx] - xs[i_prev], ys[idx] - ys[i_prev]])
+                v2 = np.array([xs[i_next] - xs[idx], ys[i_next] - ys[idx]])
+                norm1, norm2 = np.linalg.norm(v1), np.linalg.norm(v2)
+                cos_a = np.clip(np.dot(v1, v2) / (norm1 * norm2 + 1e-9), -1.0, 1.0)
+                angle_rad = float(np.arccos(cos_a))
+
+                # Corner apex speed based on deflection sharpness
+                # Angles < 0.40 rad (< 23 deg) are gentle bends taken flat-out
+                if angle_rad < 0.40:
+                    c_v = 335.0
+                else:
+                    c_v = float(np.interp(angle_rad, [0.45, 0.75, 1.15, 1.70, 2.30], [275.0, 195.0, 135.0, 88.0, 68.0]))
+
+                for offset in range(-2, 3):
+                    k = (idx + offset) % n_points
+                    v_target[k] = min(v_target[k], c_v * (1.0 + 0.08 * abs(offset)))
+
+        # 3. Two-pass kinematic speed profile solver:
+        # Pass A: Backward braking pass (F1 braking deceleration limit ~4.2 G = ~41.2 m/s^2)
+        v_ms = v_target / 3.6
+        ds = lap_dist / n_points
+        a_brake = 41.2
+        v_backward = np.copy(v_ms)
+        for step in range(2 * n_points):
+            i = (2 * n_points - 1 - step) % n_points
+            prev_i = (i - 1) % n_points
+            v_allowed = np.sqrt(v_backward[i]**2 + 2 * a_brake * ds)
+            if v_backward[prev_i] > v_allowed:
+                v_backward[prev_i] = v_allowed
+
+        # Pass B: Forward acceleration pass (F1 traction & engine limit)
+        v_forward = np.copy(v_backward)
+        for step in range(2 * n_points):
+            i = step % n_points
+            next_i = (i + 1) % n_points
+            cur_kmh = v_forward[i] * 3.6
+            a_acc = float(np.interp(cur_kmh, [75.0, 160.0, 240.0, 310.0], [9.8, 7.8, 4.4, 1.8]))
+            v_allowed = np.sqrt(v_forward[i]**2 + 2 * a_acc * ds)
+            if v_forward[next_i] > v_allowed:
+                v_forward[next_i] = v_allowed
+
+        speeds = np.clip(v_forward * 3.6, 75.0, 335.0)
+
+        # 4. Deceleration gradient and kinematic braking detection
+        dv = np.diff(speeds, append=speeds[0])
+        decel_acc = (speeds / 3.6) * (dv / 3.6) / ds
+
+        brakes = np.zeros(n_points)
+        for i in range(n_points):
+            # Guard against wrap-around braking across start/finish straight
+            if i < 8 or i > n_points - 6:
+                continue
+            # Heavy braking: high deceleration rate (>1.2 G) entering an apex with target speed <= 190 km/h
+            if decel_acc[i] < -12.0 and dv[i] < -2.0 and speeds[i] > 110.0:
+                lookahead = [speeds[(i + k) % n_points] for k in range(1, 12)]
+                if min(lookahead) <= 190.0:
+                    brakes[i] = 1.0
+
+        # Eliminate isolated single-point noise
+        for i in range(1, n_points - 1):
+            if brakes[i] == 1.0 and brakes[i - 1] == 0.0 and brakes[i + 1] == 0.0:
+                brakes[i] = 0.0
+
+        # Piecewise elapsed times matching authentic S1, S2, S3 boundaries weighted by velocity
+        dt_raw = ds / np.maximum(v_forward, 15.0)
+        times = np.zeros(n_points)
+        times[0] = 0.0
+        # Sector 1
+        c1 = np.cumsum(dt_raw[1:s1_idx + 1])
+        times[1:s1_idx + 1] = (c1 / (c1[-1] or 1.0)) * s1_time
+        # Sector 2
+        c2 = np.cumsum(dt_raw[s1_idx + 1:s2_idx + 1])
+        times[s1_idx + 1:s2_idx + 1] = s1_time + (c2 / (c2[-1] or 1.0)) * s2_time
+        # Sector 3
+        c3 = np.cumsum(dt_raw[s2_idx + 1:])
+        times[s2_idx + 1:] = (s1_time + s2_time) + (c3 / (c3[-1] or 1.0)) * (lap_time - (s1_time + s2_time))
+
+        # Find the longest high-speed full-throttle stretch for DRS activation
+        is_straight = speeds > 280.0
+        best_drs_start = -1
+        best_drs_len = 0
+        curr_drs_start = -1
+        curr_drs_len = 0
+        for i in range(n_points):
+            if is_straight[i]:
+                if curr_drs_start < 0:
+                    curr_drs_start = i
+                curr_drs_len += 1
+                if curr_drs_len > best_drs_len:
+                    best_drs_len = curr_drs_len
+                    best_drs_start = curr_drs_start
+            else:
+                curr_drs_start = -1
+                curr_drs_len = 0
 
         points: List[TelemetryPoint] = []
         for i in range(n_points):
             sp = float(speeds[i])
-            throttle = 100.0 if sp > 200 else round((sp / 200.0) * 100.0, 1)
-            brake = 1.0 if sp < 125 else 0.0
-            gear = 8 if sp > 290 else 7 if sp > 250 else 6 if sp > 210 else 5 if sp > 170 else 4 if sp > 130 else 3
-            rpm = int(9000 + (sp / 330.0) * 3500)
-            drs = 1 if (sp > 290 and (i < 50 or (150 < i < 205))) else 0
+            brake = float(brakes[i])
+
+            if brake > 0.0:
+                throttle = 0.0
+            elif sp > 280.0:
+                throttle = 100.0
+            elif dv[i] > 1.0:
+                throttle = round(min(100.0, max(40.0, (sp - 70.0) / 160.0 * 60.0 + 40.0)), 1)
+            else:
+                throttle = round(min(80.0, max(20.0, (sp / 260.0) * 100.0)), 1)
+
+            gear = 8 if sp > 292 else 7 if sp > 255 else 6 if sp > 215 else 5 if sp > 170 else 4 if sp > 125 else 3 if sp > 88 else 2
+            rpm = int(9000 + (sp / 335.0) * 3500)
+            drs = 1 if (best_drs_len >= 8 and best_drs_start <= i <= best_drs_start + best_drs_len and sp > 285.0 and brake == 0.0) else 0
 
             points.append(
                 TelemetryPoint(
@@ -1168,53 +1500,90 @@ class FastF1TelemetryProvider(AbstractRaceTelemetryProvider):
 
     def _extract_corners_and_rotation(
         self, session: Any, season: int, circuit_name: str
-    ) -> Tuple[List[CornerMarker], float]:
-        """Extracts authentic corner markers and official rotation.
-        Uses fastf1 get_circuit_info() with direct fastf1.mvapi fallback to bypass
-        FastF1's reference-lap dependency that fails when car telemetry is unavailable."""
+    ) -> Tuple[List[CornerMarker], float, Optional[List[float]], Optional[List[float]], Optional[List[int]]]:
+        """Extracts authentic corner markers, official rotation, official track layout coordinates,
+        and sector indices. Uses fastf1.mvapi.data.get_circuit with multi-tiered fallbacks."""
         corners_list: List[CornerMarker] = []
         circuit_rotation: float = 0.0
+        track_x: Optional[List[float]] = None
+        track_y: Optional[List[float]] = None
+        mini_sectors: Optional[List[int]] = None
         circuit_info = None
 
+        circuit_key = None
+        if session is not None and hasattr(session, "session_info") and isinstance(session.session_info, dict):
+            circuit_key = session.session_info.get("Meeting", {}).get("Circuit", {}).get("Key")
+            short_name = session.session_info.get("Meeting", {}).get("Circuit", {}).get("ShortName")
+            if circuit_key == 149 and short_name == "Mugello":
+                circuit_key = 146
+
+        if circuit_key is None:
+            low_c = str(circuit_name).lower()
+            for k, key_val in KNOWN_CIRCUIT_KEYS.items():
+                if k in low_c:
+                    circuit_key = key_val
+                    break
+
+        ev_year = season or 2024
         if session is not None:
+            ev_year = getattr(getattr(session, "event", None), "year", season) or season or 2024
+
+        # 1. First priority: Direct MultiViewer API get_circuit for full geometry (x, y, corners, rotation, mini-sectors)
+        if circuit_key is not None:
+            try:
+                import fastf1.mvapi.data
+                c_data = fastf1.mvapi.data.get_circuit(year=int(ev_year), circuit_key=int(circuit_key))
+                if c_data:
+                    circuit_rotation = float(c_data.get("rotation", 0.0) or 0.0)
+                    if c_data.get("x") and c_data.get("y"):
+                        track_x = [float(vx) for vx in c_data["x"]]
+                        track_y = [float(vy) for vy in c_data["y"]]
+                    if c_data.get("miniSectorsIndexes"):
+                        mini_sectors = [int(msi) for msi in c_data["miniSectorsIndexes"]]
+                    if c_data.get("corners"):
+                        for crn in c_data["corners"]:
+                            tp = crn.get("trackPosition") or {}
+                            c_num = _clean_val(crn.get("number"), 0)
+                            c_let = str(_clean_val(crn.get("letter"), "")) if crn.get("letter") else ""
+                            c_x = _clean_val(tp.get("x"), 0.0)
+                            c_y = _clean_val(tp.get("y"), 0.0)
+                            corners_list.append(
+                                CornerMarker(
+                                    number=int(c_num),
+                                    letter=c_let,
+                                    x=round(float(c_x), 2),
+                                    y=round(float(c_y), 2),
+                                )
+                            )
+            except Exception as mv_err:
+                logger.debug("Direct fastf1.mvapi.data.get_circuit error: %s", mv_err)
+
+        # 2. Second priority: Standard FastF1 get_circuit_info() fallback if corners still empty
+        if not corners_list and session is not None:
             try:
                 circuit_info = session.get_circuit_info()
             except Exception:
                 circuit_info = None
 
-            if circuit_info is None:
-                try:
-                    import fastf1.mvapi
-                    circuit_key = None
-                    if hasattr(session, "session_info") and isinstance(session.session_info, dict):
-                        circuit_key = session.session_info.get("Meeting", {}).get("Circuit", {}).get("Key")
-                        short_name = session.session_info.get("Meeting", {}).get("Circuit", {}).get("ShortName")
-                        if circuit_key == 149 and short_name == "Mugello":
-                            circuit_key = 146
-                    if circuit_key is not None:
-                        ev_year = getattr(getattr(session, "event", None), "year", season) or season
-                        circuit_info = fastf1.mvapi.get_circuit_info(year=int(ev_year), circuit_key=int(circuit_key))
-                except Exception as mv_err:
-                    logger.debug("Direct fastf1.mvapi session fallback error: %s", mv_err)
-
-        if circuit_info is not None:
-            circuit_rotation = float(getattr(circuit_info, "rotation", 0.0) or 0.0)
-            if hasattr(circuit_info, "corners") and not circuit_info.corners.empty:
-                for _, c_row in circuit_info.corners.iterrows():
-                    c_num = _clean_val(c_row.get("Number"), 0)
-                    c_let = str(_clean_val(c_row.get("Letter"), "")) if c_row.get("Letter") and not pd.isna(c_row.get("Letter")) else ""
-                    c_x = _clean_val(c_row.get("X"), 0.0)
-                    c_y = _clean_val(c_row.get("Y"), 0.0)
-                    corners_list.append(
-                        CornerMarker(
-                            number=int(c_num),
-                            letter=c_let,
-                            x=round(float(c_x), 2),
-                            y=round(float(c_y), 2),
+            if circuit_info is not None:
+                if not circuit_rotation:
+                    circuit_rotation = float(getattr(circuit_info, "rotation", 0.0) or 0.0)
+                if hasattr(circuit_info, "corners") and not circuit_info.corners.empty:
+                    for _, c_row in circuit_info.corners.iterrows():
+                        c_num = _clean_val(c_row.get("Number"), 0)
+                        c_let = str(_clean_val(c_row.get("Letter"), "")) if c_row.get("Letter") and not pd.isna(c_row.get("Letter")) else ""
+                        c_x = _clean_val(c_row.get("X"), 0.0)
+                        c_y = _clean_val(c_row.get("Y"), 0.0)
+                        corners_list.append(
+                            CornerMarker(
+                                number=int(c_num),
+                                letter=c_let,
+                                x=round(float(c_x), 2),
+                                y=round(float(c_y), 2),
+                            )
                         )
-                    )
 
-        # Fallback to reference 2024 circuit corners if corners_list is empty
+        # 3. Third priority: Fallback to reference 2024 circuit corners if still empty
         if not corners_list:
             try:
                 import fastf1.mvapi
@@ -1248,7 +1617,13 @@ class FastF1TelemetryProvider(AbstractRaceTelemetryProvider):
             except Exception as ref_err:
                 logger.debug("Could not fetch reference 2024 corners for %s: %s", circuit_name, ref_err)
 
-        return corners_list, circuit_rotation
+        low_c = str(circuit_name).lower()
+        for c_ov, rot_ov in CIRCUIT_ROTATION_OVERRIDES.items():
+            if c_ov in low_c:
+                circuit_rotation = rot_ov
+                break
+
+        return corners_list, circuit_rotation, track_x, track_y, mini_sectors
 
     def get_lap_telemetry(
         self,
@@ -1259,7 +1634,7 @@ class FastF1TelemetryProvider(AbstractRaceTelemetryProvider):
         lap_number: int,
     ) -> LapTelemetry:
         circuit_name = normalize_circuit_name(circuit_name, season)
-        ckey = telemetry_key(season, circuit_name, session_type, driver_code, lap_number)
+        ckey = telemetry_key(season, circuit_name, session_type, driver_code, lap_number) + ":v6"
         cached = fastf1_cache.get(ckey)
         if cached is not None and isinstance(cached, LapTelemetry):
             # Bypass stale or synthetic cache entries that lack real corners
@@ -1273,7 +1648,7 @@ class FastF1TelemetryProvider(AbstractRaceTelemetryProvider):
             logger.warning("Could not load FastF1 session telemetry: %s", e)
 
         # Extract authentic corners and rotation with robust multi-tiered fallback
-        corners_list, circuit_rotation = self._extract_corners_and_rotation(session, season, circuit_name)
+        corners_list, circuit_rotation, track_x, track_y, mini_sectors = self._extract_corners_and_rotation(session, season, circuit_name)
 
         laps = _safe_prop(session, "laps")
         driver_laps = None
@@ -1384,7 +1759,28 @@ class FastF1TelemetryProvider(AbstractRaceTelemetryProvider):
                 s2_s=s2_s,
                 s3_s=s3_s,
                 corners=corners_list,
+                track_x=track_x,
+                track_y=track_y,
+                mini_sectors=mini_sectors,
+                circuit_name=circuit_name,
             )
+        else:
+            # If telemetry data points lack valid track position coordinates, interpolate along official layout
+            has_pos = any(p.x != 0.0 or p.y != 0.0 for p in points)
+            if not has_pos and track_x and track_y and len(track_x) >= 10:
+                tx_arr = np.array(track_x, dtype=float)
+                ty_arr = np.array(track_y, dtype=float)
+                diffs = np.hypot(np.diff(tx_arr), np.diff(ty_arr))
+                cum = np.insert(np.cumsum(diffs), 0, 0.0)
+                tot_track_len = float(cum[-1]) or 1.0
+                max_d = max(p.distance for p in points) if points else tot_track_len
+                scale_factor = tot_track_len / max_d if max_d > 0 else 1.0
+                query_ds = np.clip([p.distance * scale_factor for p in points], 0.0, tot_track_len)
+                interp_xs = np.interp(query_ds, cum, tx_arr)
+                interp_ys = np.interp(query_ds, cum, ty_arr)
+                for i, pt in enumerate(points):
+                    pt.x = round(float(interp_xs[i]), 2)
+                    pt.y = round(float(interp_ys[i]), 2)
 
         # Apply official FastF1 circuit rotation so circuit aligns with canonical broadcast layout
         if circuit_rotation != 0.0:

@@ -10,6 +10,7 @@ import {
 
   Clock,
   Eye,
+  EyeOff,
   Globe,
   Laptop,
   Plus,
@@ -311,6 +312,7 @@ function CreateUserModal({
   const [form, setForm] = useState<UserCreate>({
     full_name: "", email: "", password: "", role_id: "",
   });
+  const [showPassword, setShowPassword] = useState(false);
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [err, setErr] = useState("");
 
@@ -319,7 +321,13 @@ function CreateUserModal({
   const isNameFormatValid = form.full_name.trim().length === 0 || NAME_REGEX.test(form.full_name.trim());
   const isNameValid = form.full_name.trim().length >= 2 && NAME_REGEX.test(form.full_name.trim());
   const isEmailValid = emailRegex.test(form.email.trim());
-  const isPasswordValid = form.password.length >= 8;
+
+  // Password validation rules:
+  const hasMinLength = form.password.length >= 8;
+  const hasUppercase = /[A-Z]/.test(form.password);
+  const hasLowercase = /[a-z]/.test(form.password);
+  const hasNumberOrSymbol = /[\d!@#$%^&*(),.?":{}|<>\-_=+]/.test(form.password);
+  const isPasswordValid = hasMinLength && hasUppercase && hasLowercase && hasNumberOrSymbol;
   const isRoleValid = Boolean(form.role_id);
   const isFormValid = isNameValid && isEmailValid && isPasswordValid && isRoleValid;
 
@@ -459,8 +467,8 @@ function CreateUserModal({
             </div>
             <div className="relative">
               <input
-                type="password"
-                className={getFieldClass(isPasswordValid, !!touched.password)}
+                type={showPassword ? "text" : "password"}
+                className={`${getFieldClass(isPasswordValid, !!touched.password)} pr-10`}
                 placeholder="Min 8 characters"
                 value={form.password}
                 onBlur={() => setTouched(t => ({ ...t, password: true }))}
@@ -471,16 +479,49 @@ function CreateUserModal({
                 required
                 minLength={8}
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword(s => !s)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300 transition-colors"
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                tabIndex={-1}
+              >
+                {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
             </div>
-            {touched.password && !isPasswordValid ? (
+            {touched.password && !hasMinLength ? (
               <p className="mt-1 flex items-center gap-1 text-xs text-amber-400">
                 <AlertCircle size={12} /> Password must be at least 8 characters ({form.password.length}/8 entered).
               </p>
-            ) : (
-              <p className="mt-1 text-[11px] text-slate-500">
-                Minimum 8 characters required.
+            ) : touched.password && !isPasswordValid ? (
+              <p className="mt-1 flex items-center gap-1 text-xs text-amber-400">
+                <AlertCircle size={12} /> Password must include uppercase, lowercase, and at least one number or symbol.
               </p>
-            )}
+            ) : null}
+
+            {/* Live Password Criteria Badges */}
+            <div className="mt-2 flex flex-wrap gap-1.5 text-[10px] font-mono">
+              <span className={`flex items-center gap-1 px-2 py-0.5 rounded border transition-colors ${
+                hasMinLength ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-400" : "border-slate-800 bg-slate-900/60 text-slate-500"
+              }`}>
+                {hasMinLength ? "✓" : "•"} 8+ chars
+              </span>
+              <span className={`flex items-center gap-1 px-2 py-0.5 rounded border transition-colors ${
+                hasUppercase ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-400" : "border-slate-800 bg-slate-900/60 text-slate-500"
+              }`}>
+                {hasUppercase ? "✓" : "•"} Uppercase (A-Z)
+              </span>
+              <span className={`flex items-center gap-1 px-2 py-0.5 rounded border transition-colors ${
+                hasLowercase ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-400" : "border-slate-800 bg-slate-900/60 text-slate-500"
+              }`}>
+                {hasLowercase ? "✓" : "•"} Lowercase (a-z)
+              </span>
+              <span className={`flex items-center gap-1 px-2 py-0.5 rounded border transition-colors ${
+                hasNumberOrSymbol ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-400" : "border-slate-800 bg-slate-900/60 text-slate-500"
+              }`}>
+                {hasNumberOrSymbol ? "✓" : "•"} Number or Symbol
+              </span>
+            </div>
           </div>
 
           <div>
@@ -509,14 +550,18 @@ function CreateUserModal({
             <button
               type="button"
               onClick={onClose}
-              className="flex-1 rounded-lg border border-slate-700 py-2.5 text-sm text-slate-400 hover:border-slate-600 hover:text-slate-200 transition-all"
+              className="flex-1 rounded-lg border border-slate-700 py-2.5 text-sm text-slate-400 hover:border-slate-600 hover:text-slate-200 transition-all cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
-              disabled={mutation.isPending}
-              className="flex-1 rounded-lg bg-ferrari-red py-2.5 text-sm font-semibold text-white hover:bg-ferrari-red/90 disabled:opacity-60 transition-all"
+              disabled={!isFormValid || mutation.isPending}
+              className={`flex-1 rounded-lg py-2.5 text-sm font-semibold transition-all ${
+                isFormValid && !mutation.isPending
+                  ? "bg-ferrari-red text-white hover:bg-ferrari-red/90 cursor-pointer shadow-lg shadow-ferrari-red/20"
+                  : "bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed opacity-50"
+              }`}
             >
               {mutation.isPending ? "Creating…" : "Create User"}
             </button>

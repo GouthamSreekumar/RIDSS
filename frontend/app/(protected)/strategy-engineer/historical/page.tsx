@@ -77,6 +77,7 @@ export default function HistoricalStrategyReviewPage() {
     queryKey: ["historicalReview", circuit, selectedSeasons],
     queryFn: () => fetchHistoricalReview(circuit, selectedSeasons),
     staleTime: 5 * 60 * 1000,
+    meta: { blocking: false },
   });
 
   const filteredStints = (review?.stints || []).filter((s) => {

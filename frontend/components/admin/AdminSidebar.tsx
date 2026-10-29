@@ -53,7 +53,7 @@ export function AdminSidebar() {
   const handleLogout = async () => {
     setLoggingOut(true);
     try { await logoutUser(); } finally {
-      router.replace("/login");
+      window.location.href = "/login";
     }
   };
 

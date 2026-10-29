@@ -3,7 +3,7 @@ Notifications API endpoints.
 """
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.rbac import rbac_cache, require_permission
@@ -57,6 +57,25 @@ async def get_unread_notification_count(
     res = await db.execute(stmt)
     count = res.scalar() or 0
     return {"unread_count": count}
+
+
+@router.post("/read-all")
+async def mark_all_notifications_as_read(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("notifications:read")),
+) -> dict:
+    """
+    Mark all unread notifications as read for the currently logged-in user.
+    """
+    stmt = (
+        update(Notification)
+        .where(Notification.user_id == current_user.user_id)
+        .where(Notification.status == NotificationStatus.UNREAD.value)
+        .values(status=NotificationStatus.READ.value)
+    )
+    res = await db.execute(stmt)
+    await db.commit()
+    return {"updated": res.rowcount, "message": "All notifications marked as read."}
 
 
 @router.get("/my", response_model=List[NotificationResponse])

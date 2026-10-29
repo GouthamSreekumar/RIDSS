@@ -22,7 +22,7 @@ import { useForm } from "react-hook-form";
 
 import { fetchCsrfToken } from "@/features/auth/api/authApi";
 import { useLogin } from "@/features/auth/hooks/useLogin";
-import { loginSchema, type LoginPayload } from "@/features/auth/schemas/loginSchema";
+import { loginSchema, type LoginPayload, type LoginResponse } from "@/features/auth/schemas/loginSchema";
 
 // ── Sub-component: field-level error ─────────────────────────────────────────
 
@@ -46,12 +46,16 @@ function FieldError({ message, id }: { message: string; id: string }) {
 
 // ── Main component ────────────────────────────────────────────────────────────
 
-export function LoginForm() {
+export interface LoginFormProps {
+  onSuccess?: (data: LoginResponse) => void;
+}
+
+export function LoginForm({ onSuccess }: LoginFormProps = {}) {
   const [showPassword, setShowPassword] = useState(false);
   const [cooldown, setCooldown] = useState(0);
   const cooldownRef = useRef<NodeJS.Timeout | null>(null);
 
-  const { mutate: login, isPending, error, isSuccess } = useLogin();
+  const { mutate: login, isPending, error, isSuccess } = useLogin({ onSuccess });
 
   const {
     register,

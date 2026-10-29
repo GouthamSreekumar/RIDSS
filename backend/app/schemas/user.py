@@ -1,10 +1,11 @@
 """
 Pydantic v2 schemas for User management.
 """
+import re
 from datetime import datetime
 from typing import List, Optional
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 
 class UserCreate(BaseModel):
@@ -13,6 +14,19 @@ class UserCreate(BaseModel):
     password: str = Field(..., min_length=8)
     role_id: str
     team_id: Optional[str] = None
+
+    @field_validator("password")
+    @classmethod
+    def validate_password_strength(cls, v: str) -> str:
+        if len(v) < 8:
+            raise ValueError("Password must be at least 8 characters long.")
+        if not re.search(r"[A-Z]", v):
+            raise ValueError("Password must contain at least one uppercase letter (A-Z).")
+        if not re.search(r"[a-z]", v):
+            raise ValueError("Password must contain at least one lowercase letter (a-z).")
+        if not re.search(r"[\d!@#$%^&*(),.?\":{}|<>\-_=+]", v):
+            raise ValueError("Password must contain at least one number or special character.")
+        return v
 
 
 class UserUpdate(BaseModel):

@@ -153,6 +153,7 @@ export default function TireAnalysisPage() {
     queryFn: () => fetchTireAnalysis(season, circuit, sessionType, driver),
     enabled: !!season && !!circuit && !!driver,
     staleTime: 2 * 60 * 1000,
+    meta: { blocking: false },
   });
 
   const getCompoundColor = (compound: string) => {
