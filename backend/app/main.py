@@ -10,8 +10,10 @@ import logging
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.responses import JSONResponse
 
 from app.api.v1.router import router as api_v1_router
 from app.core.config import get_settings
@@ -64,15 +66,46 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     logger.info("RIDSS Backend shutting down...")
 
 
+# Maximum allowed request body size (10 MB to safely accommodate reports / PDFs, while blocking flood payloads)
+MAX_REQUEST_BODY_SIZE = 10 * 1024 * 1024  # 10 MB
+
+
+class ContentLengthLimitMiddleware(BaseHTTPMiddleware):
+    """
+    Guards server memory against OOM / memory-exhaustion attacks by checking
+    Content-Length before reading the request body.
+    """
+    async def dispatch(self, request: Request, call_next) -> Response:
+        content_length = request.headers.get("content-length")
+        if content_length:
+            try:
+                length = int(content_length)
+                if length > MAX_REQUEST_BODY_SIZE:
+                    return JSONResponse(
+                        status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                        content={"detail": "Payload too large. Maximum allowed size is 10 MB."},
+                    )
+            except ValueError:
+                pass
+        return await call_next(request)
+
+
 def create_app() -> FastAPI:
+    # Disable OpenAPI Swagger docs in production to prevent schema enumeration by attackers
+    docs_url = None if settings.is_production else "/api/docs"
+    redoc_url = None if settings.is_production else "/api/redoc"
+
     app = FastAPI(
         title="RIDSS API — Race Intelligence Decision Support System",
         description="Enterprise F1 Team Operations Platform — Administrator & Core Module API",
         version="1.0.0",
-        docs_url="/api/docs",
-        redoc_url="/api/redoc",
+        docs_url=docs_url,
+        redoc_url=redoc_url,
         lifespan=lifespan,
     )
+
+    # ── Request Body Size Guard ──────────────────────────────────────────────
+    app.add_middleware(ContentLengthLimitMiddleware)
 
     # ── CORS ─────────────────────────────────────────────────────────────────
     app.add_middleware(

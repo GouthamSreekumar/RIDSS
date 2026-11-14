@@ -18,6 +18,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.config import get_settings
 from app.core.csrf import generate_csrf_token
+from app.core.rate_limit import auth_rate_limiter
 from app.core.security import create_access_token, decode_access_token, verify_password
 from app.db.session import get_db
 from app.models.user import User
@@ -94,11 +95,35 @@ async def login(
     """
     Authenticate a user and set httpOnly JWT + readable CSRF cookies.
     Also records a LoginHistory entry.
+    Enforces dual-key rate limiting (client IP + target email) to block brute-force
+    and rotating-IP password attacks without computing CPU-heavy bcrypt hashes.
     """
+    client_ip = request.headers.get("x-forwarded-for", "").split(",")[0].strip() or (request.client.host if request.client else "unknown_ip")
+    email_key = f"email:{credentials.email.lower().strip()}"
+    ip_key = f"ip:{client_ip}"
+
+    # 1. Check for active lockouts before touching database or bcrypt
+    ip_locked, ip_retry_after = auth_rate_limiter.is_locked(ip_key)
+    email_locked, email_retry_after = auth_rate_limiter.is_locked(email_key)
+
+    if ip_locked or email_locked:
+        retry_after = max(ip_retry_after, email_retry_after)
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Too many failed attempts. Please wait {retry_after} seconds before trying again.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
     _auth_failure = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Invalid email or password.",
     )
+
+    def _record_failure_and_raise():
+        # Record failed attempt against both IP and target email
+        auth_rate_limiter.record_failure(ip_key, max_failures=5, window_seconds=60, lockout_seconds=60)
+        auth_rate_limiter.record_failure(email_key, max_failures=5, window_seconds=60, lockout_seconds=60)
+        raise _auth_failure
 
     result = await db.execute(
         select(User).options(selectinload(User.role)).where(User.email == credentials.email)
@@ -110,13 +135,17 @@ async def login(
             verify_password("__dummy__", "$2b$12$/0595FZjeQoqXF5mlRaQYup/i5jDMs5BjhLWhFi46hXf6XzgjMlAO")
         except Exception:
             pass
-        raise _auth_failure
+        _record_failure_and_raise()
 
     if not verify_password(credentials.password.get_secret_value(), user.hashed_password):
-        raise _auth_failure
+        _record_failure_and_raise()
 
     if not user.is_active:
-        raise _auth_failure
+        _record_failure_and_raise()
+
+    # Successful authentication: clear any failure counters for this IP and email
+    auth_rate_limiter.reset(ip_key)
+    auth_rate_limiter.reset(email_key)
 
     role_name = user.role.role_name if user.role else ""
 

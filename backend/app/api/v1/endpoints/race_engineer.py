@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.rate_limit import telemetry_rate_limiter
 from app.core.rbac import require_permission
 from app.db.session import get_db
 from app.models.driver import Driver
@@ -343,13 +344,26 @@ async def get_lap_telemetry_endpoint(
     session_type: str = Query("Race"),
     driver: str = Query("VER", description="Driver 3-letter code or number"),
     lap: int = Query(1, ge=1, description="Lap number"),
+    request: Request = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_permission("telemetry:read")),
 ) -> LapTelemetry:
     """
     Tier 2: Full telemetry stream for one lap (Speed, RPM, Throttle, Brake, Gear, DRS, Position)
     plus matching circuit track_geometry GeoJSON outline.
+    Rate-limited to prevent Denial-of-Wallet load attacks on heavy telemetry processing.
     """
+    # Rate limit by user_id
+    allowed, retry_after = telemetry_rate_limiter.check_rate_limit(
+        key=f"tel_stream:{current_user.user_id}", max_requests=60, window_seconds=60
+    )
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Telemetry request rate limit exceeded. Please wait {retry_after} seconds.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
     team_id = _ensure_engineer_team(current_user)
     allowed_codes = await get_team_driver_codes(
         db, team_id, season=season, circuit_name=circuit, session_type=session_type
@@ -723,6 +737,17 @@ async def export_lap_telemetry(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_permission("telemetry:read")),
 ):
+    # Heavy PDF/PNG report generation rate limit: max 15 exports per minute
+    allowed, retry_after = telemetry_rate_limiter.check_rate_limit(
+        key=f"tel_export:{current_user.user_id}", max_requests=15, window_seconds=60
+    )
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Export generation rate limit reached. Please wait {retry_after} seconds before requesting more exports.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
     team_id = _ensure_engineer_team(current_user)
 
     target_season, target_circuit, target_session_type = _parse_session_id(

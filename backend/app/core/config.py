@@ -17,6 +17,13 @@ class Settings(BaseSettings):
         case_sensitive=False,
     )
 
+    # ── Environment ──────────────────────────────────────────────────────────
+    environment: str = "development"
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment.lower().strip() in ("production", "prod")
+
     # ── JWT ──────────────────────────────────────────────────────────────────
     jwt_secret: str
     jwt_algorithm: str = "HS256"
@@ -44,10 +51,9 @@ class Settings(BaseSettings):
     def cookie_kwargs(self) -> dict:
         """
         Returns kwargs suitable for Response.set_cookie().
-        In local dev (no cookie_domain), secure=False and samesite="lax" allow
-        cookie exchange over http://localhost:3000 to http://localhost:8000.
+        In production, secure=True and samesite="strict" are strictly enforced.
         """
-        is_prod = bool(self.cookie_domain)
+        is_prod = self.is_production or bool(self.cookie_domain)
         kwargs: dict = {
             "key": "ridss_access_token",
             "httponly": True,
@@ -65,7 +71,7 @@ class Settings(BaseSettings):
         CSRF token cookie is deliberately NOT httpOnly so that JavaScript
         (Axios interceptor) can read it and forward it as X-CSRF-Token header.
         """
-        is_prod = bool(self.cookie_domain)
+        is_prod = self.is_production or bool(self.cookie_domain)
         return {
             "key": "ridss_csrf_token",
             "httponly": False,     # must be readable by JS
