@@ -581,14 +581,33 @@ function SessionLapChart({
 
 function TelemetryOverviewPageContent() {
   const searchParams = useSearchParams();
-  const initialSeason = searchParams.get("season") ? parseInt(searchParams.get("season")!) || 2024 : 2024;
+  const paramSeason = searchParams.get("season");
+  const initialSeason = paramSeason ? parseInt(paramSeason) || new Date().getFullYear() : new Date().getFullYear();
   const initialCircuit = searchParams.get("circuit") || "Bahrain";
   const initialSessionType = searchParams.get("session_type") || "Race";
+  const initialDriver = searchParams.get("driver")?.toUpperCase() || "";
 
   const [season, setSeason] = useState<number>(initialSeason);
   const [circuit, setCircuit] = useState<string>(initialCircuit);
   const [sessionType, setSessionType] = useState<string>(initialSessionType);
-  const [selectedDriver, setSelectedDriver] = useState<string>("");
+  const [selectedDriver, setSelectedDriver] = useState<string>(initialDriver);
+
+  // Fetch available seasons dynamically
+  const { data: availableSeasons = [2023, 2024, 2025, 2026] } = useQuery<number[]>({
+    queryKey: ["seasonsList"],
+    queryFn: async () => {
+      const res = await axiosInstance.get("/api/v1/race-engineer/seasons");
+      return res.data.seasons;
+    },
+    staleTime: 10 * 60 * 1000,
+  });
+
+  // Ensure initial default season matches latest available season when URL doesn't pin one
+  useEffect(() => {
+    if (!paramSeason && availableSeasons.length > 0 && !availableSeasons.includes(season)) {
+      setSeason(availableSeasons[availableSeasons.length - 1]);
+    }
+  }, [paramSeason, availableSeasons, season]);
 
   // Fetch Season Circuits dynamically from FastF1 backend
   const { data: dynamicCircuits = [] } = useQuery<CircuitSummary[]>({
@@ -626,13 +645,24 @@ function TelemetryOverviewPageContent() {
     meta: { blocking: false },
   });
 
-  const availableDrivers = overview ? Object.keys(overview.driver_lap_summaries) : [];
+  // Build season-accurate driver roster from both session_results and driver_lap_summaries
+  const driverNameMap: Record<string, string> = {};
+  (overview?.session_results || []).forEach((r) => {
+    if (r.driver_code && r.full_name) {
+      driverNameMap[r.driver_code.toUpperCase()] = r.full_name;
+    }
+  });
+  const lapDriverKeys = overview ? Object.keys(overview.driver_lap_summaries) : [];
+  const resultDriverKeys = (overview?.session_results || []).map((r) => r.driver_code.toUpperCase()).filter(Boolean);
+  const availableDrivers = Array.from(new Set([...resultDriverKeys, ...lapDriverKeys]));
+
   const currentDriverCode =
     selectedDriver && availableDrivers.includes(selectedDriver)
       ? selectedDriver
       : availableDrivers.length > 0
       ? availableDrivers[0]
       : "VER";
+  const currentDriverName = driverNameMap[currentDriverCode] || `Driver ${currentDriverCode}`;
   const currentDriverLaps = overview?.driver_lap_summaries[currentDriverCode] || [];
 
   // Compute best lap time for current driver (filtering out deleted or invalid laps)
@@ -676,10 +706,13 @@ function TelemetryOverviewPageContent() {
             <label className="block text-[11px] font-semibold text-slate-400 mb-1 font-sans">Season year</label>
             <select
               value={season}
-              onChange={(e) => setSeason(Number(e.target.value))}
+              onChange={(e) => {
+                setSeason(Number(e.target.value));
+                setSelectedDriver("");
+              }}
               className="w-full border border-slate-700 bg-slate-900 px-3 py-1.5 text-slate-100 focus:border-cyan-400 focus:outline-none"
             >
-              {[2023, 2024, 2025, 2026].map((y) => (
+              {availableSeasons.map((y) => (
                 <option key={y} value={y}>
                   Season {y}
                 </option>
@@ -732,7 +765,7 @@ function TelemetryOverviewPageContent() {
             >
               {availableDrivers.map((d) => (
                 <option key={d} value={d}>
-                  Driver {d}
+                  {driverNameMap[d] ? `${d} — ${driverNameMap[d]}` : `Driver ${d}`}
                 </option>
               ))}
             </select>
@@ -769,7 +802,7 @@ function TelemetryOverviewPageContent() {
               <div className="flex items-center justify-between border-b border-slate-800/80 pb-2.5">
                 <div>
                   <h2 className="text-sm font-bold text-slate-100 flex items-center gap-2">
-                    Driver {currentDriverCode} telemetry profile
+                    {currentDriverName} ({currentDriverCode})
                   </h2>
                   <p className="text-xs text-slate-400 mt-0.5">
                     {overview.season} {overview.circuit_name} — {overview.session_name}

@@ -43,6 +43,15 @@ async def get_team_name_by_id(db: AsyncSession, team_id: str) -> Optional[str]:
     return team.team_name if team else None
 
 
+async def get_fastf1_team_name_by_id(db: AsyncSession, team_id: str) -> Optional[str]:
+    """Helper to fetch fastf1_team_name (fallback team_name) for FastF1 session filtering."""
+    res = await db.execute(select(Team).where(Team.team_id == team_id))
+    team = res.scalar_one_or_none()
+    if not team:
+        return None
+    return team.fastf1_team_name or team.team_name
+
+
 async def get_team_driver_codes(
     db: AsyncSession,
     team_id: str,
@@ -51,10 +60,10 @@ async def get_team_driver_codes(
     session_type: Optional[str] = None,
 ) -> List[str]:
     """
-    Resolves FastF1 driver codes dynamically per session based on team_name matching.
+    Resolves FastF1 driver codes dynamically per session based on fastf1_team_name matching.
     Falls back to current active team drivers in DB if season/circuit context is omitted.
     """
-    team_name = await get_team_name_by_id(db, team_id)
+    team_name = await get_fastf1_team_name_by_id(db, team_id)
 
     if season and circuit_name and session_type and team_name:
         overview = telemetry_provider.get_session_overview(
@@ -99,11 +108,11 @@ async def get_processed_session_overview(
 ) -> SessionOverview:
     """
     Tier 1 lap-level summary for a session.
-    If team_id is provided, server-side filtering is enforced matching FastF1 session results by team_name.
+    If team_id is provided, server-side filtering is enforced matching FastF1 session results by fastf1_team_name.
     """
     team_name = None
     if team_id:
-        team_name = await get_team_name_by_id(db, team_id)
+        team_name = await get_fastf1_team_name_by_id(db, team_id)
 
     overview = telemetry_provider.get_session_overview(
         season=season,

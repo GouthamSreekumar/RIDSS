@@ -109,26 +109,48 @@ async def get_race_engineer_dashboard(
     fastf1_match_name = team.fastf1_team_name if team and team.fastf1_team_name else "Oracle Red Bull Racing"
 
     seasons = telemetry_provider.get_seasons()
-    target_season = season if season and season in seasons else 2024
+    target_season = season if (season and season in seasons) else (seasons[-1] if seasons else datetime.now(timezone.utc).year)
 
-    # Retrieve most recent event for target_season
+    # Resolve latest completed event for target_season (falls back cleanly if season hasn't completed races yet)
     events = telemetry_provider.get_event_schedule(target_season)
-    circuit_name = "Bahrain"
-    if events:
-        circuit_name = events[-1].get("event_name") or events[-1].get("location") or "Bahrain"
+    today_utc = datetime.now(timezone.utc).date()
+    completed_events = []
+    for ev in events:
+        ev_date_str = ev.get("event_date")
+        if not ev_date_str:
+            continue
+        try:
+            import pandas as pd
+            ev_dt = pd.to_datetime(ev_date_str)
+            if ev_dt.date() < today_utc:
+                completed_events.append(ev)
+        except Exception:
+            pass
 
-    # Resolve drivers for this team per session using shared telemetry service
-    # FastF1 telemetry filtering uses fastf1_team_name, never the editable display name
-    try:
-        overview = telemetry_provider.get_session_overview(
-            season=target_season,
-            circuit_name=circuit_name,
-            session_type="Race",
-            team_name=fastf1_match_name,
-        )
-    except Exception as exc:
-        logger.warning("Failed to fetch session overview for dashboard: %s", exc)
-        from app.schemas.telemetry import SessionOverview
+    candidate_events = list(reversed(completed_events)) if completed_events else list(reversed(events))
+    circuit_name = "Bahrain"
+    if candidate_events:
+        circuit_name = candidate_events[0].get("event_name") or candidate_events[0].get("location") or "Bahrain"
+
+    # Resolve active team drivers for the latest completed event (or fall back to active DB drivers)
+    overview = None
+    for ev in candidate_events[:3]:
+        ev_circuit = ev.get("event_name") or ev.get("location") or "Bahrain"
+        try:
+            ov = telemetry_provider.get_session_overview(
+                season=target_season,
+                circuit_name=ev_circuit,
+                session_type="Race",
+                team_name=fastf1_match_name,
+            )
+            if ov and ov.session_results:
+                overview = ov
+                circuit_name = ev_circuit
+                break
+        except Exception as exc:
+            logger.warning("Failed to fetch session overview for dashboard (%s %s): %s", target_season, ev_circuit, exc)
+
+    if overview is None:
         overview = SessionOverview()
 
     active_drivers_summary = []
@@ -139,10 +161,9 @@ async def get_race_engineer_dashboard(
             if not d_code or d_code.upper() in seen_codes:
                 continue
             seen_codes.add(d_code.upper())
-            d_num = res.driver_number
             f_name = res.full_name or f"Driver {d_code}"
 
-            # Cross-reference with internal Driver/User model if available for nationality/user_id
+            # Cross-reference with internal Driver/User model if available for active number, name & nationality
             drv_db_res = await db.execute(
                 select(Driver)
                 .options(selectinload(Driver.user))
@@ -150,6 +171,7 @@ async def get_race_engineer_dashboard(
             )
             drv_db = drv_db_res.scalar_one_or_none()
 
+            d_num = drv_db.driver_number if (drv_db and drv_db.is_active) else res.driver_number
             drv_id = drv_db.driver_id if drv_db else f"ff1_{d_code.lower()}"
             nat = drv_db.nationality if drv_db else None
 
@@ -158,21 +180,26 @@ async def get_race_engineer_dashboard(
                     "driver_id": drv_id,
                     "driver_number": d_num,
                     "fastf1_code": d_code,
-                    "full_name": f_name,
+                    "full_name": drv_db.user.full_name if (drv_db and drv_db.user and drv_db.is_active) else f_name,
                     "nationality": nat,
                 }
             )
     else:
-        # Fallback if session results empty
-        fallback_codes = await get_team_driver_codes(db, team_id, target_season, circuit_name, "Race")
-        for code in fallback_codes:
+        # Fallback cleanly to active DB drivers for this team
+        db_drv_res = await db.execute(
+            select(Driver)
+            .options(selectinload(Driver.user))
+            .join(User)
+            .where(User.team_id == team_id, User.status == "active", Driver.is_active == True)
+        )
+        for drv_db in db_drv_res.scalars().all():
             active_drivers_summary.append(
                 {
-                    "driver_id": f"ff1_{code.lower()}",
-                    "driver_number": 0,
-                    "fastf1_code": code,
-                    "full_name": f"Driver {code}",
-                    "nationality": None,
+                    "driver_id": drv_db.driver_id,
+                    "driver_number": drv_db.driver_number,
+                    "fastf1_code": (drv_db.fastf1_code or "").upper(),
+                    "full_name": drv_db.user.full_name if drv_db.user else "Driver",
+                    "nationality": drv_db.nationality,
                 }
             )
 

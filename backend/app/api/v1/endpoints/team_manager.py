@@ -144,9 +144,11 @@ async def get_team_dashboard(
     team = team_res.scalar_one_or_none()
     team_name = team.team_name if team else "My Team"
 
-    # Fetch Drivers for Team (active users only)
+    # Fetch Drivers for Team (active users & active driver profiles only)
     drivers_res = await db.execute(
-        select(Driver).join(User).where(User.team_id == team_id, User.status == "active")
+        select(Driver)
+        .join(User)
+        .where(User.team_id == team_id, User.status == "active", Driver.is_active == True)
     )
     drivers = drivers_res.scalars().all()
     driver_count = len(drivers)
@@ -386,12 +388,13 @@ async def update_team_driver(
 # ── 2b. Team Staff Directory Endpoints ───────────────────────────────────────
 @router.get("/staff", response_model=List[StaffMemberItem])
 async def get_team_staff(
+    include_inactive: bool = Query(False, description="Include disabled / departed team staff"),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_permission("teams:read")),
 ) -> List[StaffMemberItem]:
     """
     Get all operational staff members assigned to the Team Manager's team.
-    Excludes users with the Administrator role by default (team-scoped staff view).
+    Excludes Administrators and departed/disabled accounts by default.
     """
     team_id = _ensure_manager_team(current_user)
 
@@ -403,8 +406,12 @@ async def get_team_staff(
             User.team_id == team_id,
             Role.role_name != "Administrator",
         )
-        .order_by(Role.role_name, User.full_name)
     )
+
+    if not include_inactive:
+        query = query.where(User.status == "active")
+
+    query = query.order_by(Role.role_name, User.full_name)
 
     result = await db.execute(query)
     users = result.scalars().all()
@@ -899,12 +906,12 @@ async def generate_team_report(
     team = team_res.scalar_one_or_none()
     team_name = team.team_name if team else "My Team"
 
-    # Fetch Team Drivers (active users only)
+    # Fetch Team Drivers (active users & active driver profiles only)
     drivers_res = await db.execute(
         select(Driver)
         .options(selectinload(Driver.user))
         .join(User)
-        .where(User.team_id == team_id, User.status == "active")
+        .where(User.team_id == team_id, User.status == "active", Driver.is_active == True)
     )
     drivers = drivers_res.scalars().all()
 

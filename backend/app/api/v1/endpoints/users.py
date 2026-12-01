@@ -298,11 +298,12 @@ async def bulk_update_user_status(
     for user in users:
         user.status = new_status
 
-        # If user is being disabled, deactivate driver vehicle assignments if any
-        if new_status == UserStatus.DISABLED.value:
-            driver_res = await db.execute(select(Driver).where(Driver.user_id == user.user_id))
-            driver = driver_res.scalar_one_or_none()
-            if driver:
+        # Keep Driver.is_active synchronized with User.status
+        driver_res = await db.execute(select(Driver).where(Driver.user_id == user.user_id))
+        driver = driver_res.scalar_one_or_none()
+        if driver:
+            driver.is_active = new_status == UserStatus.ACTIVE.value
+            if new_status == UserStatus.DISABLED.value:
                 active_assign_res = await db.execute(
                     select(DriverVehicleAssignment).where(
                         DriverVehicleAssignment.driver_id == driver.driver_id,
@@ -365,11 +366,12 @@ async def disable_user(
 
     user.status = new_status
 
-    # If user is disabled, deactivate any active vehicle assignments for this driver
-    if new_status == UserStatus.DISABLED.value:
-        driver_res = await db.execute(select(Driver).where(Driver.user_id == user_id))
-        driver = driver_res.scalar_one_or_none()
-        if driver:
+    # Keep Driver.is_active synchronized with User.status and deactivate assignments if disabled
+    driver_res = await db.execute(select(Driver).where(Driver.user_id == user_id))
+    driver = driver_res.scalar_one_or_none()
+    if driver:
+        driver.is_active = new_status == UserStatus.ACTIVE.value
+        if new_status == UserStatus.DISABLED.value:
             active_assign_res = await db.execute(
                 select(DriverVehicleAssignment).where(
                     DriverVehicleAssignment.driver_id == driver.driver_id,

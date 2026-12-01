@@ -65,7 +65,7 @@ const formatDegradationRate = (val?: number | null, decimals = 4): string => {
 
 export default function HistoricalStrategyReviewPage() {
   const [circuit, setCircuit] = useState("Bahrain");
-  const [selectedSeasons, setSelectedSeasons] = useState("2023,2024");
+  const [selectedSeasons, setSelectedSeasons] = useState("2024,2025,2026");
   const [searchTerm, setSearchTerm] = useState("");
 
   const {

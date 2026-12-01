@@ -43,6 +43,7 @@ from app.schemas.strategy_engineer import (
 )
 from app.services.audit import log_audit_event
 from app.services.race_telemetry import (
+    get_fastf1_team_name_by_id,
     get_processed_session_overview,
     get_team_driver_codes,
     get_team_name_by_id,
@@ -164,8 +165,18 @@ async def get_strategy_engineer_dashboard(
     team_name = team.team_name if team else "My Team"
 
     season = _current_season()
+    schedule = telemetry_provider.get_event_schedule(season)
+    completed = [
+        ev for ev in schedule
+        if ev.get("round_number", 0) > 0 and not _is_upcoming(ev.get("event_date"))
+    ]
+    latest_circuit = "Bahrain"
+    if completed:
+        latest_ev = sorted(completed, key=lambda e: e.get("round_number", 0), reverse=True)[0]
+        latest_circuit = latest_ev.get("event_name") or latest_ev.get("location") or "Bahrain"
+
     driver_codes = await get_team_driver_codes(
-        db, team_id=team_id, season=season, circuit_name="Bahrain", session_type="Race"
+        db, team_id=team_id, season=season, circuit_name=latest_circuit, session_type="Race"
     )
     active_drivers_summary = []
     for code in driver_codes:
@@ -315,7 +326,7 @@ async def get_event_drivers(
     the previous season's final race and labels it ("Roster based on [event], [season]").
     """
     team_id = _ensure_strategy_team(current_user)
-    team_name = await get_team_name_by_id(db, team_id)
+    team_name = await get_fastf1_team_name_by_id(db, team_id)
     if not team_name:
         raise HTTPException(status_code=400, detail="Could not resolve team name.")
 

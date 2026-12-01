@@ -600,10 +600,22 @@ export default function LapTelemetryPage({
     staleTime: 5 * 60 * 1000,
   });
 
-  const availableDrivers =
-    sessionOverview && Object.keys(sessionOverview.driver_lap_summaries).length > 0
+  const driverNameMap: Record<string, string> = {};
+  (sessionOverview?.session_results || []).forEach((r: { driver_code?: string; full_name?: string }) => {
+    if (r.driver_code && r.full_name) {
+      driverNameMap[r.driver_code.toUpperCase()] = r.full_name;
+    }
+  });
+  const lapKeys =
+    sessionOverview && Object.keys(sessionOverview.driver_lap_summaries || {}).length > 0
       ? Object.keys(sessionOverview.driver_lap_summaries)
-      : [driverCode];
+      : [];
+  const resultKeys = (sessionOverview?.session_results || [])
+    .map((r: { driver_code?: string }) => (r.driver_code || "").toUpperCase())
+    .filter(Boolean);
+  const availableDrivers = Array.from(new Set([...resultKeys, ...lapKeys])).length > 0
+    ? Array.from(new Set([...resultKeys, ...lapKeys]))
+    : [driverCode];
   const comparisonDrivers = availableDrivers.filter((d) => d.toUpperCase() !== driverCode.toUpperCase());
 
   // Fetch Current Logged-in User for permissions
@@ -624,7 +636,7 @@ export default function LapTelemetryPage({
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [playbackSpeed, setPlaybackSpeed] = useState<number>(1);
   const [comparisonMode, setComparisonMode] = useState<boolean>(false);
-  const [secondaryDriver, setSecondaryDriver] = useState<string>(comparisonDrivers[0] || "PER");
+  const [secondaryDriver, setSecondaryDriver] = useState<string>(comparisonDrivers[0] || "");
   const [secondaryLap, setSecondaryLap] = useState<number>(lapNumber);
 
   // Interactive Track Map state
@@ -1258,7 +1270,7 @@ export default function LapTelemetryPage({
               {comparisonDrivers.length > 0 ? (
                 comparisonDrivers.map((dCode) => (
                   <option key={dCode} value={dCode}>
-                    Driver {dCode}
+                    {driverNameMap[dCode] ? `${dCode} — ${driverNameMap[dCode]}` : `Driver ${dCode}`}
                   </option>
                 ))
               ) : (

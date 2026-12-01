@@ -1110,9 +1110,16 @@ class FastF1TelemetryProvider(AbstractRaceTelemetryProvider):
                 )
 
         if not results_list:
+            second_rb_driver = (
+                ("HAD", 6, "Isack Hadjar", "Red Bull Racing")
+                if season >= 2026
+                else ("TSU", 22, "Yuki Tsunoda", "Red Bull Racing")
+                if season == 2025
+                else ("PER", 11, "Sergio Perez", "Red Bull Racing")
+            )
             DEFAULT_GRID = [
                 ("VER", 1, "Max Verstappen", "Red Bull Racing"),
-                ("PER", 11, "Sergio Perez", "Red Bull Racing"),
+                second_rb_driver,
                 ("HAM", 44, "Lewis Hamilton", "Mercedes"),
                 ("RUS", 63, "George Russell", "Mercedes"),
                 ("LEC", 16, "Charles Leclerc", "Ferrari"),

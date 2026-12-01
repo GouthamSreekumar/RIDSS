@@ -113,7 +113,8 @@ const formatDegradationRate = (val?: number | null, decimals = 4, statusMsg?: st
 };
 
 export default function TireAnalysisPage() {
-  const [season, setSeason] = useState<number>(2024);
+  const [season, setSeason] = useState<number>(new Date().getFullYear());
+  const [hasInitializedSeason, setHasInitializedSeason] = useState(false);
   const [circuit, setCircuit] = useState<string>("Bahrain");
   const [sessionType, setSessionType] = useState<string>("Race");
   const [driver, setDriver] = useState<string>("VER");
@@ -124,6 +125,14 @@ export default function TireAnalysisPage() {
     queryFn: fetchSeasons,
     staleTime: 5 * 60 * 1000,
   });
+
+  // Sync default season to latest available season once fetched
+  useEffect(() => {
+    if (!hasInitializedSeason && seasons && seasons.length > 0) {
+      setSeason(seasons[seasons.length - 1]);
+      setHasInitializedSeason(true);
+    }
+  }, [seasons, hasInitializedSeason]);
 
   // Fetch Season Circuits
   const { data: circuits } = useQuery<CircuitSummary[]>({
@@ -257,7 +266,7 @@ export default function TireAnalysisPage() {
             type="text"
             value={driver}
             onChange={(e) => setDriver(e.target.value.toUpperCase())}
-            placeholder="VER / PER"
+            placeholder="VER / HAD"
             className="w-full border border-slate-800 bg-slate-950 px-3 py-2 text-slate-100 focus:border-purple-400 focus:outline-none font-bold tracking-wider"
           />
         </div>
