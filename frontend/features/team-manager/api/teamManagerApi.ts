@@ -204,6 +204,8 @@ export interface SeasonComparisonResponse {
 export interface RoundPointsItem {
   round: number;
   race_name: string;
+  location?: string | null;
+  is_sprint?: boolean;
   official_event_name?: string | null;
   event_date?: string | null;
   is_completed: boolean;

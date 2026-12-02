@@ -155,10 +155,13 @@ def build_season_summary_from_events(
 
             running_points += race_pts
 
+        fmt_lower = str(ev.get("format") or "").lower()
         points_per_round.append(
             RoundPointsItem(
                 round=r_num,
                 race_name=ev.get("event_name", "Unknown Event"),
+                location=ev.get("location"),
+                is_sprint="sprint" in fmt_lower,
                 official_event_name=ev.get("official_event_name"),
                 event_date=ev.get("event_date"),
                 is_completed=is_completed,

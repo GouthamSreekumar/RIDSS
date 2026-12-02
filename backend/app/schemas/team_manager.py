@@ -194,6 +194,8 @@ class SeasonComparisonResponse(BaseModel):
 class RoundPointsItem(BaseModel):
     round: int
     race_name: str
+    location: Optional[str] = None
+    is_sprint: bool = False
     official_event_name: Optional[str] = None
     event_date: Optional[str] = None
     is_completed: bool = True

@@ -235,3 +235,15 @@ Last updated: 2026-08-16
   - `Admin` sidebar/workspace uses `WorkspaceRoleGuard` (unchanged globally to avoid breaking other modules), while `/team-manager/seasons` enforces Team Manager-only client denial in addition to backend `403`.
   - Unrelated screens noticed with non-pitwall styling or pre-existing patterns: `admin/page.tsx` (`rounded-xl` Admin cards — intentionally kept via `variant="admin"` to avoid regression in `test_14`); `backend/app/schemas/mechanic.py` emits Pydantic v1 `@validator` deprecation warnings during pytest.
   - FastF1 cold requests across multiple uncached rounds/seasons still respect upstream Jolpica/Ergast rate limits; pre-warming (`python -m scripts.prewarm_cache`) keeps runtime reads cached.
+
+## Season Comparison Calendar Alignment & Per-Season Race Labels Fix
+- **Bug:** The comparison table in `/team-manager/seasons` displayed a single shared `"Race (YYYY)"` column populated from the primary season only, and `LineChart` hover/focus readout displayed only the first series's `raceName` as a shared title. Because 21 of 24 rounds differ in event order between `2025` and `2026` (Rounds 4–24), `2025` points appeared under the wrong `2026` GP names.
+- **Root Cause & Confirmation:** The backend `SeasonComparison` response already included per-season `race_name` values inside each `SeasonSummary.points_per_round`, but `RoundPointsItem` omitted `location` and `is_sprint`, and the frontend collapsed race labels onto the primary season. Points calculations were confirmed accurate (`2025 = 451.0` across 24 rounds, `2026 = 456.0` across 22 completed rounds).
+- **Fix:**
+  - Added `location: Optional[str] = None` and `is_sprint: bool = False` to `RoundPointsItem` (`backend/app/schemas/team_manager.py`, `backend/app/services/season_summary.py`, `frontend/features/team-manager/api/teamManagerApi.ts`) without changing points calculations.
+  - Replaced the shared `"Race"` table column in `SeasonsDashboardClient.tsx` with per-season column groups (`Event` + `Pts (Cum.)`) showing each season's own `R{round} - {race_name}` and optional Sprint badge, and added an **"Align by: Round number | Grand Prix"** toggle (defaulting to `Round number` with a visible calendar-difference notice; `Grand Prix` mode normalizes venues via `normalizeGrandPrixKey` in `frontend/lib/formatters.ts` — keeping 2025 Barcelona separate from 2026 Madrid — and renders `—` where a season lacks an event).
+  - Updated `LineChart.tsx` with an x-axis caption clarifying round-number alignment, fixed hover/focus readout to display every season's own race name, and stabilized readout height (`min-h-[54px]`) plus right label margin.
+- **Tests Verified:**
+  - `pytest tests/ -v` (`backend/tests/test_team_manager_seasons.py`, `test_season_results_loader.py`): **12 passed** (including `test_differing_calendars_preserve_per_season_race_names_locations_and_sprint`).
+  - `tsc.cmd --noEmit`: **0 errors**.
+  - `pytest selenium_tests/test_16_team_manager_seasons.py -v`: **5 passed** (including `test_calendar_alignment_round_vs_gp_and_per_season_tooltip`).

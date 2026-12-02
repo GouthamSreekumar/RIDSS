@@ -19,8 +19,16 @@ import { EmptySectorHUD } from "@/components/ui/EmptySectorHUD";
 import { StatCard } from "@/components/ui/StatCard";
 import { fetchMe } from "@/features/auth/api/authApi";
 import { getRouteForRole } from "@/features/auth/schemas/loginSchema";
-import { useSeasonsCompare, type SeasonSummary } from "@/features/team-manager/api/teamManagerApi";
-import { formatPoints, formatSignedDelta } from "@/lib/formatters";
+import {
+  useSeasonsCompare,
+  type RoundPointsItem,
+  type SeasonSummary,
+} from "@/features/team-manager/api/teamManagerApi";
+import {
+  formatPoints,
+  formatSignedDelta,
+  normalizeGrandPrixKey,
+} from "@/lib/formatters";
 
 const SERIES_STYLES: Array<{
   color: string;
@@ -61,6 +69,7 @@ export function SeasonsDashboardClient() {
     return [cur, cur !== prev ? prev : null, null, null];
   });
   const [selectedDriverSeason, setSelectedDriverSeason] = useState<number | null>(null);
+  const [alignBy, setAlignBy] = useState<"round" | "gp">("round");
 
   const selectedSeasons = useMemo(() => {
     const out: number[] = [];
@@ -102,6 +111,37 @@ export function SeasonsDashboardClient() {
       }
     }
     return highest || 1;
+  }, [summaries]);
+
+  const gpAlignedRows = useMemo(() => {
+    const rowMap = new Map<
+      string,
+      {
+        key: string;
+        label: string;
+        orderHint: number;
+        bySeason: Record<number, RoundPointsItem | null>;
+      }
+    >();
+
+    // Seed keys in primary season order first, then append unique venues from comparison seasons
+    summaries.forEach((s, sIdx) => {
+      s.points_per_round.forEach((p, pIdx) => {
+        const { key, label } = normalizeGrandPrixKey(p.race_name, p.location);
+        if (!rowMap.has(key)) {
+          rowMap.set(key, {
+            key,
+            label,
+            orderHint: sIdx * 100 + pIdx,
+            bySeason: {},
+          });
+        }
+        const entry = rowMap.get(key)!;
+        entry.bySeason[s.season] = p;
+      });
+    });
+
+    return Array.from(rowMap.values());
   }, [summaries]);
 
   if (!userLoading && user && user.role !== "Team Manager") {
@@ -167,6 +207,8 @@ export function SeasonsDashboardClient() {
         y: p.cumulative_points,
         racePoints: p.points,
         raceName: p.race_name,
+        location: p.location,
+        isSprint: Boolean(p.is_sprint),
         isCompleted: p.is_completed,
       })),
     };
@@ -434,61 +476,208 @@ export function SeasonsDashboardClient() {
               series={lineSeries}
               maxX={maxRounds}
               title="Cumulative points progression by round"
-              ariaLabel={`Cumulative constructor points progression comparing ${summaries.map((s) => s.season).join(", ")}`}
+              caption="X-axis is aligned by round number (R1–R24), not race — calendars differ between seasons. Hover or focus any round to inspect each season's race name."
+              ariaLabel={`Cumulative constructor points progression by round comparing ${summaries.map((s) => s.season).join(", ")}`}
             />
 
-            <div className="border-t border-slate-800 pt-4">
-              <h2 className="text-xs font-semibold text-slate-300 mb-3">
-                Round-by-round points table
-              </h2>
+            <div className="border-t border-slate-800 pt-4 space-y-3">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h2 className="text-xs font-semibold text-slate-200">
+                    {alignBy === "round" ? "Round-by-round points table" : "Grand Prix comparison table"}
+                  </h2>
+                  <p
+                    data-testid="calendar-diff-note"
+                    className="text-[11px] font-mono text-slate-400 mt-0.5"
+                  >
+                    Calendars differ between seasons. Round number pairs R1–R{maxRounds}; switch to Grand Prix to align matching venues.
+                  </p>
+                </div>
+
+                <div
+                  role="group"
+                  aria-label="Align comparison table by"
+                  className="inline-flex items-center border border-slate-700 bg-slate-950 p-0.5 text-xs font-mono self-start"
+                >
+                  <span className="px-2 text-[11px] text-slate-400">Align by:</span>
+                  <button
+                    type="button"
+                    data-testid="align-by-round"
+                    aria-pressed={alignBy === "round"}
+                    onClick={() => setAlignBy("round")}
+                    className={`px-2.5 py-1 transition-colors focus-visible:outline-2 focus-visible:outline-ferrari-red ${
+                      alignBy === "round"
+                        ? "bg-ferrari-red text-white font-semibold"
+                        : "text-slate-300 hover:bg-slate-800"
+                    }`}
+                  >
+                    Round number
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="align-by-gp"
+                    aria-pressed={alignBy === "gp"}
+                    onClick={() => setAlignBy("gp")}
+                    className={`px-2.5 py-1 transition-colors focus-visible:outline-2 focus-visible:outline-ferrari-red ${
+                      alignBy === "gp"
+                        ? "bg-ferrari-red text-white font-semibold"
+                        : "text-slate-300 hover:bg-slate-800"
+                    }`}
+                  >
+                    Grand Prix
+                  </button>
+                </div>
+              </div>
+
               <div className="overflow-x-auto border border-slate-800">
                 <table
                   data-testid="points-progression-table"
                   className="w-full text-left text-xs font-mono"
                 >
                   <thead>
-                    <tr className="border-b border-slate-800 bg-slate-950 text-slate-400">
-                      <th className="py-2.5 px-4">Round</th>
-                      <th className="py-2.5 px-4 font-sans">Race ({primarySummary?.season})</th>
+                    <tr className="border-b border-slate-800 bg-slate-950 text-slate-300">
+                      <th rowSpan={2} className="py-2 px-3 align-bottom border-r border-slate-800">
+                        {alignBy === "round" ? "Round" : "Grand Prix"}
+                      </th>
                       {summaries.map((s) => (
-                        <th key={`th-pts-${s.season}`} className="py-2.5 px-4 text-right">
-                          {s.season} pts (cum.)
+                        <th
+                          key={`th-group-${s.season}`}
+                          colSpan={2}
+                          className="py-2 px-3 text-center border-r border-slate-800 last:border-r-0 text-slate-100"
+                        >
+                          {s.season}
                         </th>
                       ))}
                     </tr>
+                    <tr className="border-b border-slate-800 bg-slate-950 text-slate-400 text-[11px]">
+                      {summaries.map((s) => (
+                        <th
+                          key={`th-race-${s.season}`}
+                          className="py-1.5 px-3 font-sans font-semibold"
+                        >
+                          Event
+                        </th>
+                      )).reduce<React.ReactNode[]>((acc, thEl, idx) => {
+                        const s = summaries[idx];
+                        acc.push(thEl);
+                        acc.push(
+                          <th
+                            key={`th-pts-${s.season}`}
+                            className="py-1.5 px-3 text-right border-r border-slate-800 last:border-r-0"
+                          >
+                            Pts (Cum.)
+                          </th>
+                        );
+                        return acc;
+                      }, [])}
+                    </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/70">
-                    {Array.from({ length: maxRounds }, (_, idx) => idx + 1).map((rNum) => {
-                      const primaryRound = primarySummary?.points_per_round.find(
-                        (p) => p.round === rNum
-                      );
-                      const fallbackRound = summaries
-                        .map((s) => s.points_per_round.find((p) => p.round === rNum))
-                        .find(Boolean);
-                      const raceTitle = primaryRound?.race_name ?? fallbackRound?.race_name ?? `Round ${rNum}`;
-
-                      return (
-                        <tr key={`row-${rNum}`} className="hover:bg-slate-900/50">
-                          <td className="py-2 px-4 text-slate-400">R{rNum}</td>
-                          <td className="py-2 px-4 font-sans text-slate-200">{raceTitle}</td>
-                          {summaries.map((s) => {
-                            const pt = s.points_per_round.find((p) => p.round === rNum);
-                            return (
-                              <td key={`cell-${s.season}-${rNum}`} className="py-2 px-4 text-right text-slate-200">
-                                {pt && pt.is_completed ? (
-                                  <span>
-                                    +{formatPoints(pt.points)}{" "}
-                                    <span className="text-slate-500">({formatPoints(pt.cumulative_points)})</span>
-                                  </span>
-                                ) : (
-                                  <span className="text-slate-600">—</span>
-                                )}
-                              </td>
-                            );
-                          })}
-                        </tr>
-                      );
-                    })}
+                    {alignBy === "round"
+                      ? Array.from({ length: maxRounds }, (_, idx) => idx + 1).map((rNum) => (
+                          <tr key={`row-round-${rNum}`} data-testid={`table-row-r${rNum}`} className="hover:bg-slate-900/50">
+                            <td className="py-2 px-3 text-slate-400 border-r border-slate-800 font-bold">
+                              R{rNum}
+                            </td>
+                            {summaries.flatMap((s) => {
+                              const pt = s.points_per_round.find((p) => p.round === rNum);
+                              return [
+                                <td
+                                  key={`ev-${s.season}-${rNum}`}
+                                  data-testid={`cell-event-${s.season}-r${rNum}`}
+                                  className="py-2 px-3 font-sans text-slate-200"
+                                >
+                                  {pt ? (
+                                    <span className="inline-flex items-center gap-1.5 flex-wrap">
+                                      <span className="font-mono text-slate-400">R{pt.round} -</span>
+                                      <span>{pt.race_name}</span>
+                                      {pt.is_sprint && (
+                                        <span className="border border-amber/40 bg-amber/10 px-1 py-0 text-[10px] font-mono text-amber">
+                                          Sprint
+                                        </span>
+                                      )}
+                                    </span>
+                                  ) : (
+                                    <span className="text-slate-600 font-mono">—</span>
+                                  )}
+                                </td>,
+                                <td
+                                  key={`pts-${s.season}-${rNum}`}
+                                  data-testid={`cell-pts-${s.season}-r${rNum}`}
+                                  className="py-2 px-3 text-right text-slate-200 border-r border-slate-800 last:border-r-0 whitespace-nowrap"
+                                >
+                                  {pt ? (
+                                    pt.is_completed ? (
+                                      <span>
+                                        +{formatPoints(pt.points)}{" "}
+                                        <span className="text-slate-500">({formatPoints(pt.cumulative_points)})</span>
+                                      </span>
+                                    ) : (
+                                      <span className="text-slate-500 text-[11px]">Upcoming</span>
+                                    )
+                                  ) : (
+                                    <span className="text-slate-600">—</span>
+                                  )}
+                                </td>,
+                              ];
+                            })}
+                          </tr>
+                        ))
+                      : gpAlignedRows.map((gpRow) => (
+                          <tr key={`row-gp-${gpRow.key}`} data-testid={`table-row-gp-${gpRow.key}`} className="hover:bg-slate-900/50">
+                            <td className="py-2 px-3 font-sans font-medium text-slate-200 border-r border-slate-800">
+                              {gpRow.label}
+                            </td>
+                            {summaries.flatMap((s) => {
+                              const pt = gpRow.bySeason[s.season] ?? null;
+                              return [
+                                <td
+                                  key={`ev-${s.season}-${gpRow.key}`}
+                                  data-testid={`cell-event-${s.season}-${gpRow.key}`}
+                                  className="py-2 px-3 font-sans text-slate-200"
+                                >
+                                  {pt ? (
+                                    <span className="inline-flex items-center gap-1.5 flex-wrap">
+                                      <span className="font-mono text-slate-400">R{pt.round} -</span>
+                                      <span>{pt.race_name}</span>
+                                      {pt.is_sprint && (
+                                        <span className="border border-amber/40 bg-amber/10 px-1 py-0 text-[10px] font-mono text-amber">
+                                          Sprint
+                                        </span>
+                                      )}
+                                    </span>
+                                  ) : (
+                                    <span
+                                      data-testid={`cell-empty-${s.season}-${gpRow.key}`}
+                                      aria-label="Event not on season calendar"
+                                      className="text-slate-600 font-mono"
+                                    >
+                                      —
+                                    </span>
+                                  )}
+                                </td>,
+                                <td
+                                  key={`pts-${s.season}-${gpRow.key}`}
+                                  data-testid={`cell-pts-${s.season}-${gpRow.key}`}
+                                  className="py-2 px-3 text-right text-slate-200 border-r border-slate-800 last:border-r-0 whitespace-nowrap"
+                                >
+                                  {pt ? (
+                                    pt.is_completed ? (
+                                      <span>
+                                        +{formatPoints(pt.points)}{" "}
+                                        <span className="text-slate-500">({formatPoints(pt.cumulative_points)})</span>
+                                      </span>
+                                    ) : (
+                                      <span className="text-slate-500 text-[11px]">Upcoming</span>
+                                    )
+                                  ) : (
+                                    <span className="text-slate-600">—</span>
+                                  )}
+                                </td>,
+                              ];
+                            })}
+                          </tr>
+                        ))}
                   </tbody>
                 </table>
               </div>

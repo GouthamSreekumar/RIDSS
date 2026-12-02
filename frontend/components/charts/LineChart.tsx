@@ -8,6 +8,8 @@ export interface LineSeriesPoint {
   y: number;
   racePoints: number;
   raceName: string;
+  location?: string | null;
+  isSprint?: boolean;
   isCompleted: boolean;
 }
 
@@ -24,6 +26,7 @@ interface LineChartProps {
   series: LineSeries[];
   maxX: number;
   title: string;
+  caption?: string;
   ariaLabel: string;
   testId?: string;
 }
@@ -71,6 +74,7 @@ export function LineChart({
   series,
   maxX,
   title,
+  caption,
   ariaLabel,
   testId,
 }: LineChartProps) {
@@ -78,7 +82,7 @@ export function LineChart({
 
   const width = 920;
   const height = 310;
-  const pad = { top: 20, right: 72, bottom: 38, left: 50 };
+  const pad = { top: 20, right: 94, bottom: 38, left: 50 };
   const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
 
@@ -143,10 +147,7 @@ export function LineChart({
         point: pt ?? null,
       };
     });
-    const raceName =
-      perSeries.find((item) => item.point?.raceName)?.point?.raceName ??
-      `Round ${activeRound}`;
-    return { round: activeRound, raceName, perSeries };
+    return { round: activeRound, perSeries };
   }, [activeRound, series]);
 
   const handleRoundKeyDown = (e: React.KeyboardEvent, rNum: number) => {
@@ -165,7 +166,17 @@ export function LineChart({
     <figure data-testid={testId} className="space-y-3">
       {/* Legend distinguishing dash, marker, and color */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
-        <figcaption className="text-sm font-semibold text-slate-100">{title}</figcaption>
+        <div>
+          <figcaption className="text-sm font-semibold text-slate-100">{title}</figcaption>
+          {caption && (
+            <p
+              data-testid={testId ? `${testId}-caption` : undefined}
+              className="mt-0.5 text-xs text-slate-400"
+            >
+              {caption}
+            </p>
+          )}
+        </div>
         <div className="flex flex-wrap items-center gap-4" role="list" aria-label="Chart legend">
           {series.map((s) => (
             <div
@@ -347,25 +358,36 @@ export function LineChart({
       <div
         aria-live="polite"
         data-testid={testId ? `${testId}-readout` : undefined}
-        className="border border-slate-800 bg-slate-900 px-4 py-2.5 font-mono text-xs text-slate-300 flex flex-wrap items-center justify-between gap-3"
+        className="min-h-[54px] border border-slate-800 bg-slate-900 px-4 py-2.5 font-mono text-xs text-slate-300 flex flex-col justify-center gap-1.5"
       >
         {activeDetails ? (
           <>
             <span className="font-semibold text-slate-100">
-              Round {activeDetails.round}: {activeDetails.raceName}
+              Round {activeDetails.round}
             </span>
-            <div className="flex flex-wrap items-center gap-5">
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
               {activeDetails.perSeries.map((entry) => (
                 <span key={entry.id} className="inline-flex items-center gap-1.5">
                   <span style={{ color: entry.color }} className="font-bold">
                     {entry.label}:
                   </span>
-                  {entry.point && entry.point.isCompleted ? (
-                    <span>
-                      {formatPoints(entry.point.y)} pts total ({formatPoints(entry.point.racePoints)} race)
-                    </span>
+                  {entry.point ? (
+                    entry.point.isCompleted ? (
+                      <span>
+                        <span className="font-sans text-slate-200">{entry.point.raceName}</span>
+                        {entry.point.isSprint && (
+                          <span className="ml-1 text-[10px] text-amber">[Sprint]</span>
+                        )}{" "}
+                        — {formatPoints(entry.point.y)} pts total ({formatPoints(entry.point.racePoints)} race)
+                      </span>
+                    ) : (
+                      <span>
+                        <span className="font-sans text-slate-400">{entry.point.raceName}</span>{" "}
+                        <span className="text-slate-500">(upcoming)</span>
+                      </span>
+                    )
                   ) : (
-                    <span className="text-slate-500">No race data</span>
+                    <span className="text-slate-500">No round {activeDetails.round}</span>
                   )}
                 </span>
               ))}
@@ -373,7 +395,7 @@ export function LineChart({
           </>
         ) : (
           <span className="text-slate-500">
-            Hover or focus any round column (Left/Right arrows to step) to inspect race points and cumulative totals.
+            Hover or focus any round column (Left/Right arrows to step) to inspect each season&apos;s race name, round points, and cumulative total.
           </span>
         )}
       </div>

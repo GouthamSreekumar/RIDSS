@@ -314,3 +314,54 @@ async def test_real_dependency_blocks_administrator_with_403():
         with pytest.raises(HTTPException) as exc_info:
             await _require_team_manager_seasons_access(db=fake_db, current_user=admin_user)
     assert exc_info.value.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_differing_calendars_preserve_per_season_race_names_locations_and_sprint():
+    """
+    Fixture with two seasons whose calendars differ at Round 4:
+    - Each RoundPointsItem carries its own race_name, location, and is_sprint.
+    - Round 4 resolves to Bahrain Grand Prix (2025) vs Miami Grand Prix (2026), never cross-leaking.
+    - Total points regression check passes cleanly.
+    """
+    events_2025 = [
+        {"round_number": 1, "event_name": "Australian Grand Prix", "location": "Melbourne", "format": "conventional", "is_completed": True, "driver_results": [{"driver_code": "VER", "position": 2, "position_text": "2", "points": 18.0, "main_points": 18.0, "sprint_points": 0.0, "status": "Finished"}]},
+        {"round_number": 4, "event_name": "Bahrain Grand Prix", "location": "Sakhir", "format": "conventional", "is_completed": True, "driver_results": [{"driver_code": "VER", "position": 5, "position_text": "5", "points": 10.0, "main_points": 10.0, "sprint_points": 0.0, "status": "Finished"}]},
+    ]
+    events_2026 = [
+        {"round_number": 1, "event_name": "Australian Grand Prix", "location": "Melbourne", "format": "conventional", "is_completed": True, "driver_results": [{"driver_code": "VER", "position": 6, "position_text": "6", "points": 8.0, "main_points": 8.0, "sprint_points": 0.0, "status": "Finished"}]},
+        {"round_number": 4, "event_name": "Miami Grand Prix", "location": "Miami Gardens", "format": "sprint_qualifying", "is_completed": True, "driver_results": [{"driver_code": "VER", "position": 5, "position_text": "5", "points": 14.0, "main_points": 10.0, "sprint_points": 4.0, "status": "Finished"}]},
+    ]
+
+    async def fake_calendar(season: int, team_name: str = None):
+        return events_2025 if season == 2025 else events_2026
+
+    with patch("app.services.season_summary.telemetry_provider.get_season_calendar_events", side_effect=fake_calendar), patch(
+        "app.services.season_summary.telemetry_provider.get_seasons", return_value=[2023, 2024, 2025, 2026]
+    ):
+        comp = await compare_team_seasons(
+            seasons=[2026, 2025],
+            team_id="rb-1",
+            team_name="Oracle Red Bull Racing",
+            fastf1_team_name="Oracle Red Bull Racing",
+        )
+
+    s26 = next(s for s in comp.seasons if s.season == 2026)
+    s25 = next(s for s in comp.seasons if s.season == 2025)
+
+    r4_26 = next(p for p in s26.points_per_round if p.round == 4)
+    r4_25 = next(p for p in s25.points_per_round if p.round == 4)
+
+    assert r4_26.race_name == "Miami Grand Prix"
+    assert r4_26.location == "Miami Gardens"
+    assert r4_26.is_sprint is True
+    assert "Bahrain" not in r4_26.race_name
+
+    assert r4_25.race_name == "Bahrain Grand Prix"
+    assert r4_25.location == "Sakhir"
+    assert r4_25.is_sprint is False
+    assert "Miami" not in r4_25.race_name
+
+    assert s26.total_points == 22.0
+    assert s25.total_points == 28.0
+
