@@ -21,6 +21,7 @@ from app.models.driver_vehicle_assignment import DriverVehicleAssignment
 from app.models.user import User
 from app.models.vehicle import Vehicle
 from app.schemas.mechanic import (
+    BlueprintPartResponse,
     ComponentCreate,
     ComponentResponse,
     ComponentStatusUpdate,
@@ -28,10 +29,17 @@ from app.schemas.mechanic import (
     MaintenanceResponse,
     MaintenanceUpdate,
     MechanicDashboardSummary,
+    VehicleBlueprintResponse,
     VehicleComponentDetailResponse,
     VehicleHealthSummary,
 )
 from app.services.audit import log_audit_event
+from app.services.blueprint_registry import (
+    BLUEPRINT_PARTS,
+    BLUEPRINT_PARTS_BY_KEY,
+    map_component_name_to_part_key,
+    rollup_part_status,
+)
 from app.services.mechanic_health import (
     get_vehicle_health,
     notify_team_managers_on_critical_health,
@@ -45,6 +53,32 @@ router = APIRouter(prefix="/mechanic", tags=["mechanic"])
 def _get_user_team_filter(user: User):
     """Returns team_id if set on user, or None."""
     return user.team_id
+
+
+def _verify_vehicle_team_access(vehicle: Optional[Vehicle], current_user: User) -> Vehicle:
+    """Ensure the target vehicle exists (404) and belongs to the user's team (403)."""
+    if not vehicle:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vehicle not found.")
+    if current_user.team_id and vehicle.team_id != current_user.team_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied. Vehicle belongs to a different team.",
+        )
+    return vehicle
+
+
+def _maintenance_to_response(m: Maintenance, vehicle_chassis: Optional[str] = None) -> MaintenanceResponse:
+    return MaintenanceResponse(
+        maintenance_id=m.maintenance_id,
+        vehicle_id=m.vehicle_id,
+        component_id=m.component_id,
+        vehicle_chassis=vehicle_chassis or (m.vehicle.chassis if m.vehicle else None),
+        mechanic_id=m.mechanic_id,
+        mechanic_name=m.mechanic.full_name if m.mechanic else None,
+        maintenance_date=m.maintenance_date,
+        description=m.description,
+        status=m.status,
+    )
 
 
 # ── 1. Dashboard Endpoint ───────────────────────────────────────────────────
@@ -209,9 +243,7 @@ async def get_vehicle_components(
     current_user: User = Depends(require_permission("components:read")),
 ) -> VehicleComponentDetailResponse:
     veh_res = await db.execute(select(Vehicle).where(Vehicle.vehicle_id == vehicle_id))
-    vehicle = veh_res.scalar_one_or_none()
-    if not vehicle:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vehicle not found.")
+    vehicle = _verify_vehicle_team_access(veh_res.scalar_one_or_none(), current_user)
 
     health_info = await get_vehicle_health(db, vehicle_id)
 
@@ -220,6 +252,7 @@ async def get_vehicle_components(
             component_id=c.component_id,
             vehicle_id=c.vehicle_id,
             component_name=c.component_name,
+            part_key=c.part_key,
             status=c.status,
         )
         for c in health_info["components"]
@@ -238,6 +271,119 @@ async def get_vehicle_components(
     )
 
 
+# ── 3a. Vehicle Interactive Blueprint Endpoint ──────────────────────────────
+@router.get("/vehicles/{vehicle_id}/blueprint", response_model=VehicleBlueprintResponse)
+async def get_vehicle_blueprint(
+    vehicle_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("components:read")),
+) -> VehicleBlueprintResponse:
+    """
+    Returns blueprint parts synced with live `Component` rows and vehicle health roll-up.
+    Unmapped registry parts return status='not_tracked'.
+    """
+    veh_res = await db.execute(select(Vehicle).where(Vehicle.vehicle_id == vehicle_id))
+    vehicle = _verify_vehicle_team_access(veh_res.scalar_one_or_none(), current_user)
+
+    # Reuse single health roll-up service
+    health_info = await get_vehicle_health(db, vehicle_id)
+    components = health_info["components"]
+
+    maint_res = await db.execute(
+        select(Maintenance)
+        .options(selectinload(Maintenance.vehicle), selectinload(Maintenance.mechanic))
+        .where(Maintenance.vehicle_id == vehicle_id)
+        .order_by(Maintenance.maintenance_date.desc())
+    )
+    maintenances = maint_res.scalars().all()
+
+    by_part_key: Dict[str, List[Component]] = {spec.part_key: [] for spec in BLUEPRINT_PARTS}
+    unmapped_components: List[ComponentResponse] = []
+
+    for comp in components:
+        resolved_key = comp.part_key or map_component_name_to_part_key(comp.component_name)
+        if resolved_key and resolved_key in BLUEPRINT_PARTS_BY_KEY:
+            by_part_key[resolved_key].append(comp)
+        else:
+            unmapped_components.append(
+                ComponentResponse(
+                    component_id=comp.component_id,
+                    vehicle_id=comp.vehicle_id,
+                    component_name=comp.component_name,
+                    part_key=comp.part_key,
+                    status=comp.status,
+                )
+            )
+
+    parts_payload: List[BlueprintPartResponse] = []
+    for spec in BLUEPRINT_PARTS:
+        matched = by_part_key.get(spec.part_key, [])
+        matched_ids = {c.component_id for c in matched}
+        part_status = rollup_part_status([c.status for c in matched])
+
+        part_maints = [
+            m for m in maintenances
+            if m.component_id and m.component_id in matched_ids
+        ]
+        completed_dates = [
+            m.maintenance_date
+            for m in part_maints
+            if (m.status or "").lower() == MaintenanceStatus.COMPLETED.value
+        ]
+        open_maints = [
+            m
+            for m in part_maints
+            if (m.status or "").lower() in (MaintenanceStatus.SCHEDULED.value, MaintenanceStatus.IN_PROGRESS.value)
+        ]
+
+        last_maint_date = max(completed_dates) if completed_dates else None
+        next_due_date = min((m.maintenance_date for m in open_maints), default=None)
+
+        comp_responses = [
+            ComponentResponse(
+                component_id=c.component_id,
+                vehicle_id=c.vehicle_id,
+                component_name=c.component_name,
+                part_key=c.part_key or spec.part_key,
+                status=c.status,
+            )
+            for c in matched
+        ]
+
+        parts_payload.append(
+            BlueprintPartResponse(
+                part_key=spec.part_key,
+                display_name=spec.display_name,
+                group=spec.group,
+                hotspots={
+                    "side": spec.side_hotspot_id,
+                    "top": spec.top_hotspot_id,
+                },
+                status=part_status,
+                is_blocking_assignment=(part_status == "critical"),
+                components=comp_responses,
+                last_maintenance_date=last_maint_date,
+                next_due_date=next_due_date,
+                open_maintenance_count=len(open_maints),
+                recent_maintenance=[_maintenance_to_response(m, vehicle.chassis) for m in part_maints[:5]],
+            )
+        )
+
+    return VehicleBlueprintResponse(
+        vehicle_id=vehicle.vehicle_id,
+        team_id=vehicle.team_id,
+        chassis=vehicle.chassis,
+        engine=vehicle.engine,
+        vehicle_status=vehicle.status,
+        health_status=health_info["health_status"],
+        is_blocking_assignment=(health_info["health_status"] == "critical"),
+        critical_components=health_info["critical_components"],
+        needs_attention_components=health_info["needs_attention_components"],
+        parts=parts_payload,
+        unmapped_components=unmapped_components,
+    )
+
+
 # ── 3b. Add Component to Vehicle Endpoint ──────────────────────────────────
 @router.post("/vehicles/{vehicle_id}/components", response_model=ComponentResponse, status_code=status.HTTP_201_CREATED)
 async def create_vehicle_component(
@@ -248,13 +394,13 @@ async def create_vehicle_component(
     current_user: User = Depends(require_permission("components:update")),
 ) -> ComponentResponse:
     veh_res = await db.execute(select(Vehicle).where(Vehicle.vehicle_id == vehicle_id))
-    vehicle = veh_res.scalar_one_or_none()
-    if not vehicle:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vehicle not found.")
+    vehicle = _verify_vehicle_team_access(veh_res.scalar_one_or_none(), current_user)
 
+    resolved_part_key = payload.part_key or map_component_name_to_part_key(payload.component_name)
     component = Component(
         vehicle_id=vehicle_id,
         component_name=payload.component_name,
+        part_key=resolved_part_key,
         status=payload.status,
     )
     db.add(component)
@@ -270,6 +416,7 @@ async def create_vehicle_component(
         entity_id=component.component_id,
         details={
             "component_name": component.component_name,
+            "part_key": component.part_key,
             "vehicle_id": vehicle_id,
             "vehicle_chassis": vehicle.chassis,
             "status": component.status,
@@ -292,6 +439,7 @@ async def create_vehicle_component(
         component_id=component.component_id,
         vehicle_id=component.vehicle_id,
         component_name=component.component_name,
+        part_key=component.part_key,
         status=component.status,
     )
 
@@ -305,10 +453,13 @@ async def update_component_status(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_permission("components:update")),
 ) -> ComponentResponse:
-    comp_res = await db.execute(select(Component).where(Component.component_id == component_id))
+    comp_res = await db.execute(
+        select(Component).options(selectinload(Component.vehicle)).where(Component.component_id == component_id)
+    )
     component = comp_res.scalar_one_or_none()
     if not component:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Component not found.")
+    _verify_vehicle_team_access(component.vehicle, current_user)
 
     old_status = component.status
     new_status = payload.status
@@ -351,6 +502,7 @@ async def update_component_status(
         component_id=component.component_id,
         vehicle_id=component.vehicle_id,
         component_name=component.component_name,
+        part_key=component.part_key,
         status=component.status,
     )
 
@@ -363,11 +515,22 @@ async def schedule_maintenance(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_permission("maintenance:create")),
 ) -> MaintenanceResponse:
-    # Verify vehicle exists
+    # Verify vehicle exists and belongs to user's team
     veh_res = await db.execute(select(Vehicle).where(Vehicle.vehicle_id == payload.vehicle_id))
-    vehicle = veh_res.scalar_one_or_none()
-    if not vehicle:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vehicle not found.")
+    vehicle = _verify_vehicle_team_access(veh_res.scalar_one_or_none(), current_user)
+
+    if payload.component_id:
+        c_res = await db.execute(
+            select(Component).where(
+                Component.component_id == payload.component_id,
+                Component.vehicle_id == payload.vehicle_id,
+            )
+        )
+        if not c_res.scalar_one_or_none():
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Component not found for target vehicle.",
+            )
 
     mechanic_id = payload.mechanic_id or current_user.user_id
 
@@ -379,6 +542,7 @@ async def schedule_maintenance(
 
     maintenance = Maintenance(
         vehicle_id=payload.vehicle_id,
+        component_id=payload.component_id,
         mechanic_id=mechanic_id,
         maintenance_date=payload.maintenance_date,
         description=payload.description,
@@ -396,6 +560,7 @@ async def schedule_maintenance(
         entity_id=maintenance.maintenance_id,
         details={
             "vehicle_id": payload.vehicle_id,
+            "component_id": payload.component_id,
             "vehicle_chassis": vehicle.chassis,
             "mechanic_id": mechanic_id,
             "maintenance_date": payload.maintenance_date.isoformat(),
@@ -410,6 +575,7 @@ async def schedule_maintenance(
     return MaintenanceResponse(
         maintenance_id=maintenance.maintenance_id,
         vehicle_id=maintenance.vehicle_id,
+        component_id=maintenance.component_id,
         vehicle_chassis=vehicle.chassis,
         mechanic_id=maintenance.mechanic_id,
         mechanic_name=mechanic.full_name,
@@ -436,6 +602,7 @@ async def update_maintenance(
     maintenance = maint_res.scalar_one_or_none()
     if not maintenance:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Maintenance log not found.")
+    _verify_vehicle_team_access(maintenance.vehicle, current_user)
 
     old_status = maintenance.status
     maintenance.status = payload.status
@@ -480,19 +647,17 @@ async def update_maintenance(
         request=request,
     )
 
+    if health_info["health_status"] == "critical":
+        await notify_team_managers_on_critical_health(
+            db=db,
+            vehicle_id=maintenance.vehicle_id,
+            critical_component_names=health_info["critical_components"],
+        )
+
     await db.commit()
     await db.refresh(maintenance)
 
-    return MaintenanceResponse(
-        maintenance_id=maintenance.maintenance_id,
-        vehicle_id=maintenance.vehicle_id,
-        vehicle_chassis=maintenance.vehicle.chassis if maintenance.vehicle else None,
-        mechanic_id=maintenance.mechanic_id,
-        mechanic_name=maintenance.mechanic.full_name if maintenance.mechanic else None,
-        maintenance_date=maintenance.maintenance_date,
-        description=maintenance.description,
-        status=maintenance.status,
-    )
+    return _maintenance_to_response(maintenance)
 
 
 # ── 7. Maintenance History Endpoint ─────────────────────────────────────────
@@ -510,6 +675,8 @@ async def get_maintenance_history(
     )
 
     if vehicle_id:
+        veh_res = await db.execute(select(Vehicle).where(Vehicle.vehicle_id == vehicle_id))
+        _verify_vehicle_team_access(veh_res.scalar_one_or_none(), current_user)
         query = query.where(Maintenance.vehicle_id == vehicle_id)
     elif team_id:
         query = query.join(Vehicle).where(Vehicle.team_id == team_id)
@@ -519,16 +686,4 @@ async def get_maintenance_history(
     res = await db.execute(query)
     maintenances = res.scalars().all()
 
-    return [
-        MaintenanceResponse(
-            maintenance_id=m.maintenance_id,
-            vehicle_id=m.vehicle_id,
-            vehicle_chassis=m.vehicle.chassis if m.vehicle else None,
-            mechanic_id=m.mechanic_id,
-            mechanic_name=m.mechanic.full_name if m.mechanic else None,
-            maintenance_date=m.maintenance_date,
-            description=m.description,
-            status=m.status,
-        )
-        for m in maintenances
-    ]
+    return [_maintenance_to_response(m) for m in maintenances]

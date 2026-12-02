@@ -31,6 +31,12 @@
   --color-slate-100:     #F2F5FA;
 }
 
+:root {
+  /* Blueprint sheet backdrop: switch to #07192f for classic cyanotype blueprint blue */
+  --bp-panel-bg: var(--color-slate-surface);
+  --bp-grid-line: rgba(50, 56, 72, 0.34);
+}
+
 /* ─── Base Styles ──────────────────────────────────────────────────────────── */
 
 *,

@@ -247,3 +247,37 @@ Last updated: 2026-08-16
   - `pytest tests/ -v` (`backend/tests/test_team_manager_seasons.py`, `test_season_results_loader.py`): **12 passed** (including `test_differing_calendars_preserve_per_season_race_names_locations_and_sprint`).
   - `tsc.cmd --noEmit`: **0 errors**.
   - `pytest selenium_tests/test_16_team_manager_seasons.py -v`: **5 passed** (including `test_calendar_alignment_round_vs_gp_and_per_season_tooltip`).
+
+## Mechanic Interactive 2D Car Blueprint (Stage 1)
+- **Step 0 Inventory & Architecture Choices (Option A):**
+  - 20 canonical blueprint parts (`BLUEPRINT_PARTS`) organized across `aero`, `chassis`, `power_unit`, `drivetrain`, `suspension`, `brakes`, and `tyres`, shared 1:1 between backend (`backend/app/services/blueprint_registry.py`) and frontend (`frontend/features/mechanic/blueprintRegistry.ts`) so a Stage 2 3D renderer can reuse the same data contract and `part_key` mapping.
+  - Seeded vehicle components (26 total across `RB20-01` and `RB20-02`) map cleanly without inventing synthetic DB rows: `ICE`, `Turbocharger (TC)`, and `MGU-H` roll up onto `power_unit`; `Energy Store (ES)` and `MGU-K` roll up onto `ers_store`; `Front & Rear Dampers / Suspension` maps to `suspension_front`; `Brake Discs & Calipers` maps to `brake_fl`; untracked parts (`halo`, `sidepods`, `suspension_rear`, `brake_fr/rl/rr`, `tyre_fl/fr/rl/rr`) report `status = "not_tracked"`.
+- **Database Migration & Data Layer:**
+  - Added nullable indexed `components.part_key` and nullable indexed `maintenances.component_id` FK (`ondelete="SET NULL"`) in `backend/app/models/component_maintenance.py` via idempotent Alembic migration `0015_blueprint_part_key.py` (`Total components: 26, unmapped: 0`).
+  - Updated `backend/scripts/seed_mechanic_components.py` and component creation endpoints to assign `part_key` via `map_component_name_to_part_key`.
+- **Backend Endpoint & Team Scoping:**
+  - Added `GET /api/v1/mechanic/vehicles/{vehicle_id}/blueprint` (`backend/app/api/v1/endpoints/mechanic.py`), reusing `get_vehicle_health` roll-up logic and per-part worst-case severity roll-up (`critical > needs_attention > good > not_tracked`).
+  - Hardened Mechanic vehicle/component/maintenance routes with `_verify_vehicle_team_access` (`404` missing vehicle, `403` cross-team access).
+- **Frontend Blueprint & Accessibility:**
+  - Built 100% original in-house open-wheel F1 wireframe SVG component `frontend/components/mechanic/F1BlueprintSVG.tsx` (Side & Top views, zero third-party images/logos/team liveries) with triple-encoded status signals (colour fill, SVG hatch/crosshatch/dash/solid pattern, and text tag `OK` / `ATTN` / `CRIT` / `N/T`).
+  - Added tabbed `"2D Car Blueprint"` (default) and `"Component List"` UI in `frontend/app/(protected)/mechanic/vehicles/[id]/page.tsx` and `frontend/components/mechanic/VehicleBlueprintView.tsx`, with vehicle switcher, group & alert-only filters, fixed-slot side detail panel (zero layout shift), inline status mutation, extracted `ScheduleMaintenanceModal` pre-fill, keyboard focusability, hover/focus tooltip (`blueprint-tooltip`), and `aria-live` announcements (`blueprint-live-region`).
+- **Known Gaps & Notices:**
+  - `frontend/app/(protected)/mechanic/page.tsx` still renders inline stat cards instead of the shared `StatCard` component (left untouched as an unrelated screen).
+- **Tests Verified:**
+  - `backend/tests/test_mechanic_blueprint.py` + `test_team_manager_seasons.py` + `test_season_results_loader.py` (`pytest tests/ -v`): **15 passed**.
+  - `tsc.cmd --noEmit`: **0 errors**.
+  - `pytest selenium_tests/test_17_mechanic_blueprint.py -v`: **2 passed** (`test_hotspot_and_list_selection_filter_keyboard_critical_block_and_notification`, `test_unauthorized_roles_denied_and_existing_mechanic_screens_regression`).
+
+## Mechanic 2D Blueprint Sheet Redraw (Single Aligned Orthographic Drawing)
+- **Original Technical Artwork & Architecture:**
+  - Authored 100% original open-wheel F1 technical linework (`frontend/components/mechanic/CarBlueprintArt.tsx`) separated from hotspot geometry (`frontend/components/mechanic/blueprintHotspots.ts`, keyed by registry hotspot ID) and composed inside one shared sheet (`viewBox="0 0 1000 680"`) in `frontend/components/mechanic/F1BlueprintSVG.tsx`.
+  - Contains zero real team liveries, logos, sponsor marks, car numbers, or third-party assets.
+  - Combines **Side Elevation (upper band)** and **Top Plan (lower band)** at 1:1 shared scale aligned along vertical X-datums (`RW TE 116`, `Rear Axle 228`, `Front Axle 724`, `Nose Tip 864`), removing the former far-side corner inset box since all four corners render directly in the Top Plan.
+- **Drafting Detail, Status Overlays & Accessibility:**
+  - Non-interactive `aria-hidden` art layer uses `vectorEffect="non-scaling-stroke"` light-grey/white line hierarchy (primary contours, secondary wing/louver/spoke detail, dashed internal cutaway subsystems).
+  - Contoured hotspot outlines (`path` / `polygon` / `circle` / `rect`) render translucent dot/hatch/crosshatch status patterns + bold outlines (`not_tracked` keeps dashed outline and `fill="none"`), generous transparent hit envelopes (`>= 42` SVG units ensuring `>= 24px` rendered targets), non-overlapping exterior top/bottom callout rails connected via leader lines, and strict front-to-rear keyboard focus order.
+  - Added optional `--bp-panel-bg` / `--bp-grid-line` CSS variables in `frontend/app/globals.css` (defaulting to current dark pit-wall surface tokens), `"Full sheet"` / `"Side view"` / `"Top view"` focus controls, `100% / 125% / 150%` responsive zoom + horizontal scroll, `"Show airflow arrows (illustrative)"` toggle (default OFF), and `?debug=hotspots` alignment overlay in `VehicleBlueprintView.tsx`.
+- **Tests Verified:**
+  - `pytest tests/ -v` (`backend/tests/test_mechanic_blueprint.py`, `test_season_results_loader.py`, `test_team_manager_seasons.py`): **16 passed** (added `test_hotspot_bounding_boxes_min_hit_area_alignment_and_label_clearances`).
+  - `tsc.cmd --noEmit`: **0 errors**.
+  - `pytest selenium_tests/test_17_mechanic_blueprint.py -v`: **2 passed** (`test_hotspot_and_list_selection_filter_keyboard_critical_block_and_notification`, `test_unauthorized_roles_denied_and_existing_mechanic_screens_regression`).

@@ -32,9 +32,11 @@ class Component(Base):
     component_id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     vehicle_id = Column(String, ForeignKey("vehicles.vehicle_id"), nullable=False, index=True)
     component_name = Column(String, nullable=False)
+    part_key = Column(String, nullable=True, index=True)
     status = Column(String, default=ComponentStatus.GOOD.value, nullable=False)
 
     vehicle = relationship("Vehicle", back_populates="components")
+    maintenances = relationship("Maintenance", back_populates="component")
 
 
 class Maintenance(Base):
@@ -42,10 +44,12 @@ class Maintenance(Base):
 
     maintenance_id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     vehicle_id = Column(String, ForeignKey("vehicles.vehicle_id"), nullable=False, index=True)
+    component_id = Column(String, ForeignKey("components.component_id", ondelete="SET NULL"), nullable=True, index=True)
     mechanic_id = Column(String, ForeignKey("users.user_id"), nullable=False, index=True)
     maintenance_date = Column(DateTime(timezone=True), nullable=False)
     description = Column(Text, nullable=True)
     status = Column(String, default=MaintenanceStatus.SCHEDULED.value, nullable=False)
 
     vehicle = relationship("Vehicle", back_populates="maintenances")
+    component = relationship("Component", back_populates="maintenances")
     mechanic = relationship("User", back_populates="maintenances")

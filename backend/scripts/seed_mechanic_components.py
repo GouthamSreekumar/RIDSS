@@ -17,6 +17,7 @@ from sqlalchemy import select
 from app.db.session import AsyncSessionLocal
 from app.models.component_maintenance import Component, ComponentStatus
 from app.models.vehicle import Vehicle
+from app.services.blueprint_registry import map_component_name_to_part_key
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -82,6 +83,7 @@ async def seed_components():
                     component_id=str(uuid.uuid4()),
                     vehicle_id=vehicle.vehicle_id,
                     component_name=comp_name,
+                    part_key=map_component_name_to_part_key(comp_name),
                     status=initial_status,
                 )
                 session.add(component)

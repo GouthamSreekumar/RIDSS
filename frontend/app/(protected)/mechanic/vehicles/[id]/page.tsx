@@ -19,6 +19,7 @@ import {
   useUpdateComponentStatus,
   useVehicleComponents,
 } from "@/features/mechanic/api/mechanicApi";
+import { VehicleBlueprintView } from "@/components/mechanic/VehicleBlueprintView";
 
 const COMPONENT_STATUSES = [
   { value: "good", label: "Good", cls: "text-emerald-400 border-emerald-500/40 bg-emerald-950/40" },
@@ -29,8 +30,18 @@ const COMPONENT_STATUSES = [
   { value: "new", label: "New", cls: "text-blue-400 border-blue-500/40 bg-blue-950/40" },
 ];
 
-function AddComponentModal({ vehicleId, onClose }: { vehicleId: string; onClose: () => void }) {
-  const [componentName, setComponentName] = useState("");
+function AddComponentModal({
+  vehicleId,
+  defaultName = "",
+  defaultPartKey,
+  onClose,
+}: {
+  vehicleId: string;
+  defaultName?: string;
+  defaultPartKey?: string;
+  onClose: () => void;
+}) {
+  const [componentName, setComponentName] = useState(defaultName);
   const [status, setStatus] = useState("good");
   const [err, setErr] = useState("");
   const createMutation = useCreateComponent();
@@ -44,7 +55,14 @@ function AddComponentModal({ vehicleId, onClose }: { vehicleId: string; onClose:
     }
 
     createMutation.mutate(
-      { vehicleId, payload: { component_name: componentName.trim(), status } },
+      {
+        vehicleId,
+        payload: {
+          component_name: componentName.trim(),
+          status,
+          part_key: defaultPartKey,
+        },
+      },
       {
         onSuccess: () => {
           onClose();
@@ -144,7 +162,8 @@ export default function VehicleComponentDetailPage({
 
   const { data: detail, isLoading, error } = useVehicleComponents(vehicleId);
   const updateMutation = useUpdateComponentStatus();
-  const [showAddModal, setShowAddModal] = useState(false);
+  const [activeTab, setActiveTab] = useState<"blueprint" | "list">("blueprint");
+  const [addModalDefaults, setAddModalDefaults] = useState<{ name?: string; partKey?: string } | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [updateMsg, setUpdateMsg] = useState<{ id: string; msg: string; type: "success" | "error" } | null>(null);
 
@@ -215,7 +234,7 @@ export default function VehicleComponentDetailPage({
 
         <div className="flex items-center gap-3">
           <button
-            onClick={() => setShowAddModal(true)}
+            onClick={() => setAddModalDefaults({})}
             className="flex items-center gap-1.5 border border-slate-700 bg-slate-900 px-3.5 py-1.5 text-xs font-mono font-semibold text-slate-200 hover:border-slate-500 transition-colors"
           >
             <Plus size={13} /> Add Component
@@ -301,8 +320,50 @@ export default function VehicleComponentDetailPage({
         </div>
       </div>
 
-      {/* Component Status Management Table */}
-      <div className="border border-slate-800 bg-slate-surface">
+      {/* View Switcher: 2D Blueprint | Component Inventory List */}
+      <div
+        role="tablist"
+        aria-label="Vehicle inspection views"
+        className="flex items-center border-b border-slate-800 gap-2"
+      >
+        <button
+          type="button"
+          role="tab"
+          data-testid="tab-blueprint"
+          aria-selected={activeTab === "blueprint"}
+          onClick={() => setActiveTab("blueprint")}
+          className={`px-4 py-2.5 text-xs font-mono font-semibold border-b-2 transition-colors ${
+            activeTab === "blueprint"
+              ? "border-ferrari-red text-slate-100 bg-slate-surface"
+              : "border-transparent text-slate-400 hover:text-slate-200"
+          }`}
+        >
+          2D Car Blueprint
+        </button>
+        <button
+          type="button"
+          role="tab"
+          data-testid="tab-list"
+          aria-selected={activeTab === "list"}
+          onClick={() => setActiveTab("list")}
+          className={`px-4 py-2.5 text-xs font-mono font-semibold border-b-2 transition-colors ${
+            activeTab === "list"
+              ? "border-ferrari-red text-slate-100 bg-slate-surface"
+              : "border-transparent text-slate-400 hover:text-slate-200"
+          }`}
+        >
+          Component List ({detail.components.length})
+        </button>
+      </div>
+
+      {activeTab === "blueprint" ? (
+        <VehicleBlueprintView
+          vehicleId={detail.vehicle_id}
+          onRequestAddComponent={(name, partKey) => setAddModalDefaults({ name, partKey })}
+        />
+      ) : (
+        /* Component Status Management Table */
+        <div className="border border-slate-800 bg-slate-surface">
         <div className="border-b border-slate-800 px-5 py-3.5 flex items-center justify-between bg-slate-900/60">
           <h2 className="text-sm font-bold text-slate-200 font-mono">
             Vehicle Component Inventory ({detail.components.length})
@@ -385,14 +446,17 @@ export default function VehicleComponentDetailPage({
             </table>
           </div>
         )}
-      </div>
+        </div>
+      )}
 
       {/* Add Component Modal */}
       <AnimatePresence>
-        {showAddModal && (
+        {addModalDefaults !== null && (
           <AddComponentModal
             vehicleId={detail.vehicle_id}
-            onClose={() => setShowAddModal(false)}
+            defaultName={addModalDefaults.name}
+            defaultPartKey={addModalDefaults.partKey}
+            onClose={() => setAddModalDefaults(null)}
           />
         )}
       </AnimatePresence>

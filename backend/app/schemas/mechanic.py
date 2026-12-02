@@ -23,6 +23,7 @@ class ComponentStatusUpdate(BaseModel):
 class ComponentCreate(BaseModel):
     component_name: str = Field(..., description="Name of component")
     status: str = Field("good", description="Initial component status")
+    part_key: Optional[str] = Field(None, description="Optional canonical blueprint part_key")
 
     @validator("status")
     def validate_c_status(cls, v: str) -> str:
@@ -37,6 +38,7 @@ class ComponentResponse(BaseModel):
     component_id: str
     vehicle_id: str
     component_name: str
+    part_key: Optional[str] = None
     status: str
 
     class Config:
@@ -76,6 +78,7 @@ class VehicleComponentDetailResponse(BaseModel):
 
 class MaintenanceCreate(BaseModel):
     vehicle_id: str = Field(..., description="Target vehicle ID")
+    component_id: Optional[str] = Field(None, description="Optional target component ID")
     mechanic_id: Optional[str] = Field(None, description="Assigned mechanic user ID (defaults to current mechanic)")
     maintenance_date: datetime = Field(..., description="Scheduled date and time of maintenance")
     description: Optional[str] = Field(None, description="Description of maintenance work order")
@@ -98,6 +101,7 @@ class MaintenanceUpdate(BaseModel):
 class MaintenanceResponse(BaseModel):
     maintenance_id: str
     vehicle_id: str
+    component_id: Optional[str] = None
     vehicle_chassis: Optional[str] = None
     mechanic_id: str
     mechanic_name: Optional[str] = None
@@ -107,6 +111,34 @@ class MaintenanceResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class BlueprintPartResponse(BaseModel):
+    part_key: str
+    display_name: str
+    group: str
+    hotspots: Dict[str, str]
+    status: str  # good | needs_attention | critical | not_tracked
+    is_blocking_assignment: bool = False
+    components: List[ComponentResponse] = []
+    last_maintenance_date: Optional[datetime] = None
+    next_due_date: Optional[datetime] = None
+    open_maintenance_count: int = 0
+    recent_maintenance: List[MaintenanceResponse] = []
+
+
+class VehicleBlueprintResponse(BaseModel):
+    vehicle_id: str
+    team_id: str
+    chassis: str
+    engine: str
+    vehicle_status: str
+    health_status: str
+    is_blocking_assignment: bool = False
+    critical_components: List[str] = []
+    needs_attention_components: List[str] = []
+    parts: List[BlueprintPartResponse] = []
+    unmapped_components: List[ComponentResponse] = []
 
 
 class MechanicDashboardSummary(BaseModel):
