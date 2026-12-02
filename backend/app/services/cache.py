@@ -135,7 +135,12 @@ def telemetry_key(season: int, circuit_name: str, session_type: str, driver_code
 
 
 def results_key(season: int, round_number: int) -> str:
-    return f"{season}:round_{round_number}:results"
+    return f"{int(season)}:round_{int(round_number)}:results_v2"
+
+
+def season_summary_key(season: int, team_identifier: str) -> str:
+    slug = str(team_identifier).strip().lower().replace(" ", "_") or "default"
+    return f"{int(season)}:{slug}:season_summary"
 
 
 # ── Global singleton ──────────────────────────────────────────────────────────

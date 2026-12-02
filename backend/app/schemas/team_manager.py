@@ -177,6 +177,7 @@ class SeasonStats(BaseModel):
     races_completed: int
     total_races: int
     is_partial: bool
+    unavailable_rounds: List[int] = Field(default_factory=list)
     race_by_race_points: List[RacePointsItem] = []
 
 
@@ -188,6 +189,48 @@ class SeasonComparisonResponse(BaseModel):
     available_seasons: List[int]
     stats_a: SeasonStats
     stats_b: SeasonStats
+
+
+class RoundPointsItem(BaseModel):
+    round: int
+    race_name: str
+    official_event_name: Optional[str] = None
+    event_date: Optional[str] = None
+    is_completed: bool = True
+    points: float
+    cumulative_points: float
+
+
+class DriverSeasonBreakdown(BaseModel):
+    driver_code: str
+    full_name: Optional[str] = None
+    points: float
+    wins: int
+    podiums: int
+
+
+class SeasonSummary(BaseModel):
+    season: int
+    rounds_completed: int
+    total_rounds: int = 0
+    total_points: float
+    wins: int
+    podiums: int
+    best_finish: Optional[int] = None
+    points_per_round: List[RoundPointsItem] = Field(default_factory=list)
+    per_driver: List[DriverSeasonBreakdown] = Field(default_factory=list)
+    unavailable_rounds: List[int] = Field(default_factory=list)
+    team_match_warning: Optional[str] = None
+
+
+class SeasonComparison(BaseModel):
+    team_id: str
+    team_name: str
+    fastf1_team_name: str
+    available_seasons: List[int] = Field(default_factory=list)
+    seasons: List[SeasonSummary] = Field(default_factory=list)
+    unavailable_seasons: List[int] = Field(default_factory=list)
+    note: Optional[str] = None
 
 
 class StaffMemberItem(BaseModel):

@@ -201,6 +201,48 @@ export interface SeasonComparisonResponse {
   stats_b: SeasonStats;
 }
 
+export interface RoundPointsItem {
+  round: number;
+  race_name: string;
+  official_event_name?: string | null;
+  event_date?: string | null;
+  is_completed: boolean;
+  points: number;
+  cumulative_points: number;
+}
+
+export interface DriverSeasonBreakdown {
+  driver_code: string;
+  full_name?: string | null;
+  points: number;
+  wins: number;
+  podiums: number;
+}
+
+export interface SeasonSummary {
+  season: number;
+  rounds_completed: number;
+  total_rounds: number;
+  total_points: number;
+  wins: number;
+  podiums: number;
+  best_finish?: number | null;
+  points_per_round: RoundPointsItem[];
+  per_driver: DriverSeasonBreakdown[];
+  unavailable_rounds: number[];
+  team_match_warning?: string | null;
+}
+
+export interface SeasonComparison {
+  team_id: string;
+  team_name: string;
+  fastf1_team_name: string;
+  available_seasons: number[];
+  seasons: SeasonSummary[];
+  unavailable_seasons: number[];
+  note?: string | null;
+}
+
 // ── API Fetchers ─────────────────────────────────────────────────────────────
 
 export async function fetchTeamDashboard(): Promise<TeamDashboardSummary> {
@@ -231,6 +273,20 @@ export async function updateTeamDriver({ driverId, payload }: { driverId: string
 export async function fetchSeasonComparison(seasonA?: number, seasonB?: number): Promise<SeasonComparisonResponse> {
   const { data } = await apiClient.get<SeasonComparisonResponse>("/api/v1/team-manager/season-comparison", {
     params: { season_a: seasonA, season_b: seasonB },
+  });
+  return data;
+}
+
+export async function fetchSeasonSummary(season?: number): Promise<SeasonSummary> {
+  const { data } = await apiClient.get<SeasonSummary>("/api/v1/team-manager/seasons/summary", {
+    params: season !== undefined ? { season } : undefined,
+  });
+  return data;
+}
+
+export async function fetchSeasonsCompare(seasons: number[]): Promise<SeasonComparison> {
+  const { data } = await apiClient.get<SeasonComparison>("/api/v1/team-manager/seasons/compare", {
+    params: seasons.length > 0 ? { seasons: seasons.join(",") } : undefined,
   });
   return data;
 }
@@ -310,6 +366,15 @@ export function useSeasonComparison(seasonA?: number, seasonB?: number) {
   return useQuery({
     queryKey: ["season-comparison", seasonA, seasonB],
     queryFn: () => fetchSeasonComparison(seasonA, seasonB),
+  });
+}
+
+export function useSeasonsCompare(seasons: number[], enabled = true) {
+  return useQuery({
+    queryKey: ["team-manager-seasons-compare", seasons],
+    queryFn: () => fetchSeasonsCompare(seasons),
+    enabled: enabled && seasons.length > 0,
+    retry: 1,
   });
 }
 

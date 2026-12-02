@@ -4,6 +4,7 @@ Prefix: /api/v1/team-manager
 """
 import json
 import logging
+import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -12,7 +13,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.core.rbac import require_permission
+from app.core.rbac import rbac_cache, require_permission
 from app.db.session import get_db
 from app.models.audit import AuditLog
 from app.models.driver import Driver
@@ -32,8 +33,10 @@ from app.schemas.team_manager import (
     RaceCalendarEvent,
     RacePointsItem,
     RecentActivityItem,
+    SeasonComparison,
     SeasonComparisonResponse,
     SeasonStats,
+    SeasonSummary,
     StaffMemberItem,
     StaffUpdateSchema,
     TeamDashboardSummary,
@@ -47,6 +50,11 @@ from app.schemas.team_manager import (
 from app.services.audit import log_audit_event
 from app.services.mechanic_health import get_vehicle_health
 from app.services.race_telemetry import get_team_driver_codes
+from app.services.season_summary import (
+    compare_team_seasons,
+    compute_legacy_season_stats,
+    compute_team_season_summary,
+)
 from app.services.telemetry_provider import telemetry_provider
 
 logger = logging.getLogger(__name__)
@@ -63,72 +71,93 @@ def _ensure_manager_team(user: User) -> str:
     return user.team_id
 
 
-def _compute_season_stats(season: int, events: List[Dict[str, Any]]) -> SeasonStats:
-    """Helper to compute season stats and race-by-race cumulative points progression."""
-    race_by_race: List[RacePointsItem] = []
-    running_points = 0.0
-    wins_count = 0
-    podiums_count = 0
-    positions: List[int] = []
-    races_completed = 0
+async def _require_team_manager_seasons_access(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("teams:read")),
+) -> User:
+    """
+    Enforce Team Manager role ONLY using the existing `teams:read` permission
+    and server-side team scoping. Explicitly denies Administrator and other roles (403).
+    """
+    tm_role_id = rbac_cache.get_role_id_by_name("Team Manager")
+    if not tm_role_id:
+        await rbac_cache.invalidate(db)
+        tm_role_id = rbac_cache.get_role_id_by_name("Team Manager")
 
-    for ev in events:
-        is_completed = ev.get("is_completed", False)
-        driver_results = ev.get("driver_results", [])
-
-        race_pts = 0.0
-        for res in driver_results:
-            pts = res.get("points")
-            if pts is not None:
-                try:
-                    race_pts += float(pts)
-                except (ValueError, TypeError):
-                    pass
-
-            if is_completed:
-                pos = res.get("position")
-                if pos is not None:
-                    try:
-                        pos_num = int(pos)
-                        positions.append(pos_num)
-                        if pos_num == 1:
-                            wins_count += 1
-                        if 1 <= pos_num <= 3:
-                            podiums_count += 1
-                    except (ValueError, TypeError):
-                        pass
-
-        if is_completed:
-            races_completed += 1
-            running_points += race_pts
-
-        race_by_race.append(
-            RacePointsItem(
-                round_number=ev.get("round_number", 0),
-                event_name=ev.get("event_name", "Unknown Event"),
-                official_event_name=ev.get("official_event_name"),
-                event_date=ev.get("event_date"),
-                is_completed=is_completed,
-                race_points=round(race_pts, 1),
-                cumulative_points=round(running_points, 1),
+    if current_user.role_id != tm_role_id:
+        role_res = await db.execute(select(Role).where(Role.role_id == current_user.role_id))
+        role = role_res.scalar_one_or_none()
+        if not role or role.role_name != "Team Manager":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied. Team Manager clearance is required for team season analytics.",
             )
+
+    if not current_user.team_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied. User is not assigned to any team.",
         )
+    return current_user
 
-    total_races = len(events)
-    avg_pos = round(sum(positions) / len(positions), 1) if positions else None
-    is_partial = races_completed < total_races
 
-    return SeasonStats(
-        season=season,
-        total_points=round(running_points, 1),
-        avg_finishing_position=avg_pos,
-        wins_count=wins_count,
-        podiums_count=podiums_count,
-        races_completed=races_completed,
-        total_races=total_races,
-        is_partial=is_partial,
-        race_by_race_points=race_by_race,
+def _season_validation_error(field_name: str, msg: str) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        detail=[{"loc": ["query", field_name], "msg": msg, "type": "value_error"}],
     )
+
+
+def _parse_single_season(season_raw: Optional[str], available_seasons: List[int]) -> int:
+    min_season = min(available_seasons) if available_seasons else 2023
+    max_season = max(available_seasons) if available_seasons else datetime.now(timezone.utc).year
+    if season_raw is None:
+        return max_season
+
+    cleaned = season_raw.strip()
+    if not re.fullmatch(r"\d+", cleaned):
+        raise _season_validation_error("season", f"Invalid season '{season_raw}'. Must be an integer year.")
+    yr = int(cleaned)
+    if yr < min_season or yr > max_season:
+        raise _season_validation_error("season", f"Season {yr} must be between {min_season} and {max_season}.")
+    return yr
+
+
+def _parse_compare_seasons(seasons_raw: Optional[str], available_seasons: List[int]) -> List[int]:
+    min_season = min(available_seasons) if available_seasons else 2023
+    max_season = max(available_seasons) if available_seasons else datetime.now(timezone.utc).year
+
+    if seasons_raw is None or not seasons_raw.strip():
+        if len(available_seasons) >= 2:
+            return [available_seasons[-1], available_seasons[-2]]
+        return [max_season]
+
+    parts = [p.strip() for p in seasons_raw.split(",")]
+    if any(not p for p in parts):
+        raise _season_validation_error("seasons", "Empty season value is not allowed.")
+
+    parsed: List[int] = []
+    seen = set()
+    for token in parts:
+        if not re.fullmatch(r"\d+", token):
+            raise _season_validation_error("seasons", f"Invalid season '{token}'. Integer years only.")
+        yr = int(token)
+        if yr < min_season or yr > max_season:
+            raise _season_validation_error("seasons", f"Season {yr} must be between {min_season} and {max_season}.")
+        if yr in seen:
+            raise _season_validation_error("seasons", f"Duplicate season {yr} is not allowed.")
+        seen.add(yr)
+        parsed.append(yr)
+
+    if len(parsed) > 4:
+        raise _season_validation_error("seasons", "A maximum of 4 seasons may be compared at once.")
+
+    return parsed
+
+
+def _compute_season_stats(season: int, events: List[Dict[str, Any]]) -> SeasonStats:
+    """Backward-compatible helper delegating to app.services.season_summary."""
+    return compute_legacy_season_stats(season, events)
 
 
 # ── 1. Dashboard Endpoint ──────────────────────────────────────────────────────
@@ -1111,17 +1140,59 @@ async def get_team_manager_calendar(
     )
 
 
-# ── 10. Season-over-Season Comparison Endpoint ────────────────────────────────
+# ── 10. Season Analytics Endpoints (Team Manager Only) ────────────────────────
+@router.get("/seasons/summary", response_model=SeasonSummary)
+async def get_team_season_summary(
+    season: Optional[str] = Query(None, description="Season year (2023 to current)"),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(_require_team_manager_seasons_access),
+) -> SeasonSummary:
+    team_id = current_user.team_id
+    team_res = await db.execute(select(Team).where(Team.team_id == team_id))
+    team = team_res.scalar_one_or_none()
+    if not team:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Team record not found.")
+
+    fastf1_match_name = team.fastf1_team_name or "Oracle Red Bull Racing"
+    available_seasons = telemetry_provider.get_seasons()
+    target_season = _parse_single_season(season, available_seasons)
+
+    return await compute_team_season_summary(target_season, fastf1_team_name=fastf1_match_name)
+
+
+@router.get("/seasons/compare", response_model=SeasonComparison)
+async def get_team_seasons_compare(
+    seasons: Optional[str] = Query(None, description="Comma-separated season years (max 4, unique)"),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(_require_team_manager_seasons_access),
+) -> SeasonComparison:
+    team_id = current_user.team_id
+    team_res = await db.execute(select(Team).where(Team.team_id == team_id))
+    team = team_res.scalar_one_or_none()
+    if not team:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Team record not found.")
+
+    fastf1_match_name = team.fastf1_team_name or "Oracle Red Bull Racing"
+    available_seasons = telemetry_provider.get_seasons()
+    target_seasons = _parse_compare_seasons(seasons, available_seasons)
+
+    return await compare_team_seasons(
+        seasons=target_seasons,
+        team_id=team.team_id,
+        team_name=team.team_name,
+        fastf1_team_name=fastf1_match_name,
+    )
+
+
+# ── 11. Legacy Season-over-Season Comparison Endpoint (Thin Wrapper) ──────────
 @router.get("/season-comparison", response_model=SeasonComparisonResponse)
 async def get_season_comparison(
     season_a: Optional[int] = Query(None, description="First season year to compare"),
     season_b: Optional[int] = Query(None, description="Second season year to compare"),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_permission("teams:read")),
+    current_user: User = Depends(_require_team_manager_seasons_access),
 ) -> SeasonComparisonResponse:
-    team_id = _ensure_manager_team(current_user)
-
-    # Fetch Team Name & FastF1 filtering identifier
+    team_id = current_user.team_id
     team_res = await db.execute(select(Team).where(Team.team_id == team_id))
     team = team_res.scalar_one_or_none()
     team_name = team.team_name if team else "My Team"
@@ -1129,28 +1200,17 @@ async def get_season_comparison(
 
     available_seasons = telemetry_provider.get_seasons()
 
-    # Determine dynamic defaults: current season vs. immediately preceding one
-    target_a = season_a
-    if not target_a or target_a not in available_seasons:
-        target_a = available_seasons[-1] if available_seasons else datetime.now(timezone.utc).year
+    target_a = season_a if (season_a and season_a in available_seasons) else (available_seasons[-1] if available_seasons else datetime.now(timezone.utc).year)
+    if season_b and season_b in available_seasons:
+        target_b = season_b
+    elif target_a in available_seasons:
+        idx = available_seasons.index(target_a)
+        target_b = available_seasons[idx - 1] if idx > 0 else (available_seasons[1] if len(available_seasons) > 1 else target_a - 1)
+    else:
+        target_b = target_a - 1
 
-    target_b = season_b
-    if not target_b or target_b not in available_seasons:
-        if target_a in available_seasons:
-            idx = available_seasons.index(target_a)
-            if idx > 0:
-                target_b = available_seasons[idx - 1]
-            else:
-                target_b = available_seasons[1] if len(available_seasons) > 1 else (target_a - 1)
-        else:
-            target_b = target_a - 1
-
-    # FastF1 telemetry filtering uses fastf1_team_name, never the editable display name
     events_a_raw = await telemetry_provider.get_season_calendar_events(target_a, team_name=fastf1_match_name)
     events_b_raw = await telemetry_provider.get_season_calendar_events(target_b, team_name=fastf1_match_name)
-
-    stats_a = _compute_season_stats(target_a, events_a_raw)
-    stats_b = _compute_season_stats(target_b, events_b_raw)
 
     return SeasonComparisonResponse(
         team_id=team_id,
@@ -1158,6 +1218,6 @@ async def get_season_comparison(
         season_a=target_a,
         season_b=target_b,
         available_seasons=available_seasons,
-        stats_a=stats_a,
-        stats_b=stats_b,
+        stats_a=_compute_season_stats(target_a, events_a_raw),
+        stats_b=_compute_season_stats(target_b, events_b_raw),
     )

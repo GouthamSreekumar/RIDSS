@@ -14,6 +14,7 @@ import {
   Users,
   Trophy,
 } from "lucide-react";
+import { StatCard } from "@/components/ui/StatCard";
 import { fetchDashboard } from "@/features/admin/api/adminApi";
 import { useLoginTransition } from "@/features/auth/context/LoginTransitionContext";
 
@@ -28,50 +29,6 @@ const itemVariants = {
 };
 
 // ── Subcomponents ──────────────────────────────────────────────────────────────
-
-function StatCard({
-  label,
-  value,
-  icon: Icon,
-  iconColor,
-  containerStyle,
-  glowColor,
-  subtext,
-  testId,
-}: {
-  label: string;
-  value: number | string;
-  icon: React.ElementType;
-  iconColor: string;
-  containerStyle: string;
-  glowColor: string;
-  subtext?: string;
-  testId?: string;
-}) {
-  return (
-    <motion.div
-      variants={itemVariants}
-      data-testid={testId}
-      className="relative overflow-hidden rounded-xl border border-slate-800 bg-slate-surface p-6"
-    >
-      {/* Glow */}
-      <div className={`absolute -top-6 -right-6 h-28 w-28 rounded-full blur-2xl opacity-20 ${glowColor}`} />
-      <div className="flex items-start justify-between">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-widest text-slate-500">{label}</p>
-          <p className="mt-2 text-3xl font-bold tabular-nums text-slate-100">{value}</p>
-          {subtext && <p className="mt-1 text-xs text-slate-500">{subtext}</p>}
-        </div>
-        <div
-          data-testid={testId ? `${testId}-icon` : undefined}
-          className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border ${containerStyle} shadow-lg transition-transform hover:scale-105`}
-        >
-          <Icon size={24} className={iconColor} />
-        </div>
-      </div>
-    </motion.div>
-  );
-}
 
 function HealthBadge({ label, value }: { label: string; value: string }) {
   const ok = value === "connected" || value === "initialized" || value === "healthy";
@@ -154,33 +111,39 @@ export default function AdminOverviewPage() {
       {/* ── Stat Cards ── */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <StatCard
+          variant="admin"
           label="Total Users"
           value={data.user_count}
           icon={Users}
-          iconColor="text-blue-400"
+          iconColorClass="text-blue-400"
           containerStyle="border-blue-500/30 bg-blue-500/15 text-blue-400 shadow-blue-500/10"
           glowColor="bg-blue-500"
           subtext="Registered accounts"
+          motionVariants={itemVariants}
           testId="stat-total-users"
         />
         <StatCard
+          variant="admin"
           label="Active Constructor"
           value={data.team_count}
           icon={Trophy}
-          iconColor="text-amber"
+          iconColorClass="text-amber"
           containerStyle="border-amber/30 bg-amber/15 text-amber shadow-amber/10"
           glowColor="bg-amber"
           subtext="Unified constructor identity"
+          motionVariants={itemVariants}
           testId="stat-active-constructor"
         />
         <StatCard
+          variant="admin"
           label="Race Events"
           value={data.active_races_count}
           icon={Flag}
-          iconColor="text-ferrari-red"
+          iconColorClass="text-ferrari-red"
           containerStyle="border-ferrari-red/30 bg-ferrari-red/15 text-ferrari-red shadow-ferrari-red/10"
           glowColor="bg-ferrari-red"
           subtext="Current season schedule"
+          motionVariants={itemVariants}
           testId="stat-race-events"
         />
       </div>

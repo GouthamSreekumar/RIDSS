@@ -26,7 +26,7 @@ import { NotificationIndicator } from "@/components/notifications/NotificationIn
 const NAV_ITEMS = [
   { href: "/team-manager", label: "Dashboard", icon: LayoutDashboard, exact: true },
   { href: "/team-manager/staff", label: "Staff Directory", icon: UserCheck, exact: false },
-  { href: "/team-manager/season-comparison", label: "Season Comparison", icon: TrendingUp, exact: false },
+  { href: "/team-manager/seasons", label: "Season Analytics", icon: TrendingUp, exact: false },
   { href: "/team-manager/calendar", label: "Race Calendar", icon: Calendar, exact: false },
   { href: "/team-manager/roster", label: "Roster & Pairings", icon: Users, exact: false },
   { href: "/team-manager/reports", label: "Team Reports", icon: FileText, exact: false },

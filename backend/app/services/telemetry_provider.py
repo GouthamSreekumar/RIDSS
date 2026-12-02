@@ -43,6 +43,23 @@ from app.services.cache import (
 
 logger = logging.getLogger(__name__)
 
+
+class FastF1EventMismatchError(RuntimeError):
+    """Raised when FastF1 fuzzy-matches or resolves a different round/event than requested."""
+
+
+class _ThreadWarningCapture(logging.Handler):
+    """Captures WARNING+ log messages emitted on the calling thread only."""
+
+    def __init__(self) -> None:
+        super().__init__(level=logging.WARNING)
+        self._thread_id = threading.get_ident()
+        self.messages: List[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if record.thread == self._thread_id:
+            self.messages.append(record.getMessage())
+
 # Ensure disk cache directory exists and is enabled
 CACHE_DIR = os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
@@ -525,87 +542,151 @@ class FastF1TelemetryProvider(AbstractRaceTelemetryProvider):
             logger.error("Error fetching event schedule for season %s: %s", season, e)
             return []
 
-    def _fetch_single_race_results(self, season: int, round_number: int) -> List[Dict[str, Any]]:
+    def _fetch_single_race_results(
+        self,
+        season: int,
+        round_number: int,
+        event_format: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
         """
-        Fetch results-only for a single round (laps=False, telemetry=False, weather=False).
-        Combines main race points and Sprint session points if applicable.
-        Cached in-memory using results_key.
+        Fetch results-only for a single round using integer round selection
+        (laps=False, telemetry=False, weather=False, messages=False).
+        Combines main race points and Sprint session points for the exact same round.
+        Raises on load failure or FastF1 fuzzy-match warnings so failing rounds can be skipped cleanly.
         """
-        ckey = results_key(season, round_number)
+        if isinstance(round_number, bool) or not isinstance(round_number, (int, np.integer)):
+            raise TypeError(
+                f"Expected integer round_number, got {type(round_number).__name__}: {round_number!r}"
+            )
+        season_int = int(season)
+        round_int = int(round_number)
+        if round_int <= 0:
+            raise ValueError(f"Round number must be positive, got {round_int}")
+
+        ckey = results_key(season_int, round_int)
         cached = fastf1_cache.get(ckey)
         if cached is not None:
             return cached
 
         driver_map: Dict[str, Dict[str, Any]] = {}
-        try:
-            session = self._load_session_results_only(season, round_number, "Race")
-            res_df = _safe_prop(session, "results")
-            if res_df is not None and isinstance(res_df, pd.DataFrame) and not res_df.empty:
-                for _, res_row in res_df.iterrows():
-                    d_code = str(_clean_val(res_row.get("Abbreviation") or res_row.get("Driver"), ""))
-                    res_t_name = str(_clean_val(res_row.get("TeamName"), ""))
+        session = self._load_session_results_only(season_int, round_int, "Race")
+        res_df = _safe_prop(session, "results")
+        if res_df is None or not isinstance(res_df, pd.DataFrame) or res_df.empty:
+            raise ValueError(f"Empty race results for season {season_int} round {round_int}")
 
-                    d_num = _clean_val(res_row.get("DriverNumber"), 0)
-                    try:
-                        d_num = int(d_num)
-                    except (ValueError, TypeError):
-                        d_num = 0
+        for _, res_row in res_df.iterrows():
+            d_code = str(_clean_val(res_row.get("Abbreviation") or res_row.get("Driver"), ""))
+            if not d_code:
+                continue
+            res_t_name = str(_clean_val(res_row.get("TeamName"), ""))
 
-                    pos = _clean_val(res_row.get("Position") or res_row.get("ClassifiedPosition"))
-                    pos_text = str(_clean_val(res_row.get("ClassifiedPosition"), "")) if res_row.get("ClassifiedPosition") else (str(int(pos)) if pos is not None else None)
-                    pts = _clean_val(res_row.get("Points"))
-                    stat = _clean_val(res_row.get("Status"))
-                    main_pts = float(pts) if pts is not None else 0.0
+            d_num = _clean_val(res_row.get("DriverNumber"), 0)
+            try:
+                d_num = int(d_num)
+            except (ValueError, TypeError):
+                d_num = 0
 
-                    driver_map[d_code] = {
-                        "driver_code": d_code,
-                        "team_name": res_t_name,
-                        "driver_number": d_num,
-                        "full_name": _clean_val(res_row.get("FullName")),
-                        "position": int(pos) if pos is not None else None,
-                        "position_text": pos_text,
-                        "points": main_pts,
-                        "main_points": main_pts,
-                        "sprint_points": 0.0,
-                        "status": str(stat) if stat is not None else None,
-                    }
-        except Exception as e:
-            logger.warning("Could not load race results for round %s season %s: %s", round_number, season, e)
+            stat = _clean_val(res_row.get("Status"))
+            cls_pos_raw = _clean_val(res_row.get("ClassifiedPosition"))
+            pos_raw = _clean_val(res_row.get("Position"))
+            if pos_raw is None and cls_pos_raw is not None and str(cls_pos_raw).strip().isdigit():
+                pos_raw = int(str(cls_pos_raw).strip())
 
-        # Attempt to load Sprint session results if present on Sprint weekends
-        try:
-            sprint_session = self._load_session_results_only(season, round_number, "Sprint")
-            sprint_df = _safe_prop(sprint_session, "results")
-            if sprint_df is not None and isinstance(sprint_df, pd.DataFrame) and not sprint_df.empty:
-                for _, srow in sprint_df.iterrows():
-                    sd_code = str(_clean_val(srow.get("Abbreviation") or srow.get("Driver"), ""))
-                    s_pts = _clean_val(srow.get("Points"))
-                    if s_pts is not None and float(s_pts) > 0:
-                        sprint_pts = float(s_pts)
-                        if sd_code in driver_map:
-                            driver_map[sd_code]["sprint_points"] = sprint_pts
-                            driver_map[sd_code]["points"] += sprint_pts
-                        else:
-                            res_t_name = str(_clean_val(srow.get("TeamName"), ""))
-                            d_num = _clean_val(srow.get("DriverNumber"), 0)
-                            try:
-                                d_num = int(d_num)
-                            except (ValueError, TypeError):
-                                d_num = 0
-                            driver_map[sd_code] = {
-                                "driver_code": sd_code,
-                                "team_name": res_t_name,
-                                "driver_number": d_num,
-                                "full_name": _clean_val(srow.get("FullName")),
-                                "position": None,
-                                "position_text": None,
-                                "points": sprint_pts,
-                                "main_points": 0.0,
-                                "sprint_points": sprint_pts,
-                                "status": "Sprint",
-                            }
-        except Exception:
-            pass
+            is_dq = (
+                str(cls_pos_raw or "").strip().upper() in {"D", "DQ", "DSQ"}
+                or "disqualified" in str(stat or "").lower()
+            )
+            pos_int = None if is_dq or pos_raw is None else int(pos_raw)
+            pos_text = (
+                str(cls_pos_raw)
+                if cls_pos_raw is not None
+                else (str(pos_int) if pos_int is not None else None)
+            )
+            pts = _clean_val(res_row.get("Points"))
+            main_pts = 0.0 if (is_dq or pts is None) else float(pts)
+
+            driver_map[d_code] = {
+                "driver_code": d_code,
+                "team_name": res_t_name,
+                "driver_number": d_num,
+                "full_name": _clean_val(res_row.get("FullName")),
+                "position": pos_int,
+                "position_text": pos_text,
+                "points": main_pts,
+                "main_points": main_pts,
+                "sprint_points": 0.0,
+                "status": str(stat) if stat is not None else None,
+            }
+
+        # Resolve event format to avoid unnecessary Sprint loads on conventional weekends
+        race_event = getattr(session, "event", None)
+        race_event_name = (
+            race_event.get("EventName") if hasattr(race_event, "get") else getattr(race_event, "EventName", None)
+        )
+        fmt_val = event_format
+        if not fmt_val and race_event is not None:
+            fmt_val = race_event.get("EventFormat") if hasattr(race_event, "get") else getattr(race_event, "EventFormat", None)
+        fmt_lower = str(fmt_val or "").lower().strip()
+        should_check_sprint = ("sprint" in fmt_lower) or (not fmt_lower)
+
+        # Attempt to load Sprint session results ONLY when weekend may include a Sprint
+        if should_check_sprint:
+            try:
+                sprint_session = self._load_session_results_only(season_int, round_int, "Sprint")
+                sprint_event = getattr(sprint_session, "event", None)
+                sprint_event_name = (
+                    sprint_event.get("EventName")
+                    if hasattr(sprint_event, "get")
+                    else getattr(sprint_event, "EventName", None)
+                )
+                if (
+                    race_event_name
+                    and sprint_event_name
+                    and str(race_event_name).strip().lower() != str(sprint_event_name).strip().lower()
+                ):
+                    raise FastF1EventMismatchError(
+                        f"Sprint event '{sprint_event_name}' does not match Race event '{race_event_name}' for {season_int} round {round_int}"
+                    )
+
+                sprint_df = _safe_prop(sprint_session, "results")
+                if sprint_df is not None and isinstance(sprint_df, pd.DataFrame) and not sprint_df.empty:
+                    for _, srow in sprint_df.iterrows():
+                        sd_code = str(_clean_val(srow.get("Abbreviation") or srow.get("Driver"), ""))
+                        if not sd_code:
+                            continue
+                        s_pts = _clean_val(srow.get("Points"))
+                        if s_pts is not None and float(s_pts) > 0:
+                            sprint_pts = float(s_pts)
+                            if sd_code in driver_map:
+                                driver_map[sd_code]["sprint_points"] = sprint_pts
+                                driver_map[sd_code]["points"] = driver_map[sd_code]["main_points"] + sprint_pts
+                            else:
+                                res_t_name = str(_clean_val(srow.get("TeamName"), ""))
+                                d_num = _clean_val(srow.get("DriverNumber"), 0)
+                                try:
+                                    d_num = int(d_num)
+                                except (ValueError, TypeError):
+                                    d_num = 0
+                                driver_map[sd_code] = {
+                                    "driver_code": sd_code,
+                                    "team_name": res_t_name,
+                                    "driver_number": d_num,
+                                    "full_name": _clean_val(srow.get("FullName")),
+                                    "position": None,
+                                    "position_text": None,
+                                    "points": sprint_pts,
+                                    "main_points": 0.0,
+                                    "sprint_points": sprint_pts,
+                                    "status": "Sprint",
+                                }
+            except FastF1EventMismatchError:
+                raise
+            except ValueError as ve:
+                if "does not exist" not in str(ve).lower() and "sprint" in fmt_lower:
+                    logger.warning("Could not load Sprint results for round %s season %s: %s", round_int, season_int, ve)
+            except Exception as e:
+                if "sprint" in fmt_lower:
+                    logger.warning("Could not load Sprint results for round %s season %s: %s", round_int, season_int, e)
 
         driver_results = list(driver_map.values())
         if driver_results:
@@ -643,7 +724,12 @@ class FastF1TelemetryProvider(AbstractRaceTelemetryProvider):
         # Parallelize fetching of completed round results using thread pool
         if completed_events:
             tasks = [
-                asyncio.to_thread(self._fetch_single_race_results, season, int(ev["round_number"]))
+                asyncio.to_thread(
+                    self._fetch_single_race_results,
+                    season,
+                    int(ev["round_number"]),
+                    ev.get("format"),
+                )
                 for ev in completed_events
             ]
             fetched_results = await asyncio.gather(*tasks, return_exceptions=True)
@@ -651,21 +737,30 @@ class FastF1TelemetryProvider(AbstractRaceTelemetryProvider):
             fetched_results = []
 
         round_results_map: Dict[int, List[Dict[str, Any]]] = {}
+        unavailable_rounds = set()
         for ev, res in zip(completed_events, fetched_results):
             r_num = int(ev["round_number"])
             if isinstance(res, Exception):
-                logger.warning("Failed fetching results for round %s season %s: %s", r_num, season, res)
+                logger.error(
+                    "Skipping unavailable round %s (%s) for season %s: %s",
+                    r_num,
+                    ev.get("event_name"),
+                    season,
+                    res,
+                )
+                unavailable_rounds.add(r_num)
                 round_results_map[r_num] = []
             else:
                 round_results_map[r_num] = res
 
         calendar_events = []
         for ev in events:
-            is_completed = ev.get("_is_completed", False)
+            r_num = int(ev.get("round_number", 0))
+            is_unavailable = r_num in unavailable_rounds
+            is_completed = False if is_unavailable else bool(ev.get("_is_completed", False))
             driver_results = []
 
             if is_completed:
-                r_num = int(ev.get("round_number", 0))
                 raw_results = round_results_map.get(r_num, [])
                 for res_item in raw_results:
                     res_t_name = res_item.get("team_name", "")
@@ -685,6 +780,8 @@ class FastF1TelemetryProvider(AbstractRaceTelemetryProvider):
                             "position": res_item.get("position"),
                             "position_text": res_item.get("position_text"),
                             "points": res_item.get("points"),
+                            "main_points": res_item.get("main_points", res_item.get("points")),
+                            "sprint_points": res_item.get("sprint_points", 0.0),
                             "status": res_item.get("status"),
                         }
                     )
@@ -699,6 +796,7 @@ class FastF1TelemetryProvider(AbstractRaceTelemetryProvider):
                     "event_date": ev.get("event_date"),
                     "format": ev.get("format"),
                     "is_completed": is_completed,
+                    "results_unavailable": is_unavailable,
                     "driver_results": driver_results,
                 }
             )
@@ -707,12 +805,64 @@ class FastF1TelemetryProvider(AbstractRaceTelemetryProvider):
 
     # ── Split session loaders for exact required data ─────────────────────────
 
-    def _load_session_results_only(self, season: int, round_num_or_circuit: Any, session_type: str = "Race"):
-        """Minimum loader for results/calendar: laps=False, telemetry=False, weather=False."""
-        normalized_c = normalize_circuit_name(round_num_or_circuit, season)
-        session = fastf1.get_session(season, normalized_c, session_type)
-        session.load(laps=False, telemetry=False, weather=False)
-        return session
+    def _assert_no_fuzzy_match(
+        self,
+        warnings_list: List[str],
+        season_int: int,
+        round_int: int,
+        session_type: str,
+        session: Any,
+    ) -> None:
+        fuzzy_msgs = [w for w in warnings_list if "correcting user input" in w.lower()]
+        if fuzzy_msgs:
+            logger.error(
+                "FastF1 fuzzy-match warning detected for season=%s round=%s session=%s: %s",
+                season_int,
+                round_int,
+                session_type,
+                fuzzy_msgs[0],
+            )
+            raise FastF1EventMismatchError(fuzzy_msgs[0])
+
+        ev = getattr(session, "event", None)
+        if ev is not None:
+            ev_round_raw = ev.get("RoundNumber") if hasattr(ev, "get") else getattr(ev, "RoundNumber", None)
+            if ev_round_raw is not None and pd.notna(ev_round_raw):
+                ev_round = int(ev_round_raw)
+                if ev_round != round_int:
+                    ev_name = ev.get("EventName") if hasattr(ev, "get") else getattr(ev, "EventName", "Unknown")
+                    msg = (
+                        f"FastF1 loaded round {ev_round} ({ev_name}) when round {round_int} was requested "
+                        f"for season {season_int} ({session_type})"
+                    )
+                    logger.error(msg)
+                    raise FastF1EventMismatchError(msg)
+
+    def _load_session_results_only(self, season: int, round_number: int, session_type: str = "Race"):
+        """Minimum loader for results/calendar: selects by int round and loads with messages=False."""
+        if isinstance(round_number, bool) or not isinstance(round_number, (int, np.integer)):
+            raise TypeError(
+                f"Expected integer round_number for results loader, got {type(round_number).__name__}: {round_number!r}"
+            )
+        season_int = int(season)
+        round_int = int(round_number)
+        if round_int <= 0:
+            raise ValueError(f"Round number must be positive, got {round_int}")
+
+        capture = _ThreadWarningCapture()
+        ff1_logger = logging.getLogger("fastf1")
+        ff1_events_logger = logging.getLogger("fastf1.events")
+        ff1_logger.addHandler(capture)
+        ff1_events_logger.addHandler(capture)
+        try:
+            session = fastf1.get_session(season_int, round_int, session_type)
+            self._assert_no_fuzzy_match(capture.messages, season_int, round_int, session_type, session)
+            session.load(laps=False, telemetry=False, weather=False, messages=False)
+            self._assert_no_fuzzy_match(capture.messages, season_int, round_int, session_type, session)
+            return session
+        finally:
+            ff1_logger.removeHandler(capture)
+            ff1_events_logger.removeHandler(capture)
 
     def _has_cached_timing(self, session: Any) -> bool:
         """Check if timing data exists in local FastF1 disk cache for this session."""

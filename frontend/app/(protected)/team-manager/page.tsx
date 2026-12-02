@@ -15,6 +15,7 @@ import {
   Users,
 } from "lucide-react";
 import Link from "next/link";
+import { StatCard } from "@/components/ui/StatCard";
 import { useTeamDashboard } from "@/features/team-manager/api/teamManagerApi";
 import { useLoginTransition } from "@/features/auth/context/LoginTransitionContext";
 
@@ -27,57 +28,6 @@ const itemVariants = {
   hidden: { opacity: 0, y: 8 },
   visible: { opacity: 1, y: 0, transition: { duration: 0.25, ease: "easeOut" as const } },
 };
-
-// ── Subcomponents ──────────────────────────────────────────────────────────────
-function StatCard({
-  label,
-  value,
-  icon: Icon,
-  borderAccentClass,
-  iconColorClass,
-  subtext,
-  badge,
-}: {
-  label: string;
-  value: number | string;
-  icon: React.ElementType;
-  borderAccentClass: string;
-  iconColorClass: string;
-  subtext?: string;
-  badge?: { text: string; alert?: boolean };
-}) {
-  return (
-    <motion.div
-      variants={itemVariants}
-      className={`border border-slate-800 bg-slate-surface p-5 border-l-2 ${borderAccentClass}`}
-    >
-      <div className="flex items-start justify-between">
-        <div>
-          <p className="text-xs font-semibold text-slate-400">{label}</p>
-          <p className="mt-2 text-3xl font-bold font-mono tabular-nums text-slate-100">{value}</p>
-          {subtext && <p className="mt-1 text-xs text-slate-500 font-mono">{subtext}</p>}
-          {badge && (
-            <div className="mt-2.5">
-              <span
-                className={`inline-flex items-center gap-1 border px-2 py-0.5 text-[10px] font-mono font-bold ${
-                  badge.alert
-                    ? "border-amber/40 bg-amber/10 text-amber"
-                    : "border-emerald-500/40 bg-emerald-950/40 text-emerald-400"
-                }`}
-              >
-                {badge.alert ? <AlertTriangle size={10} /> : <CheckCircle2 size={10} />}
-                {badge.text}
-              </span>
-            </div>
-          )}
-        </div>
-        <div className={`flex h-9 w-9 shrink-0 items-center justify-center border border-slate-800 bg-slate-900 ${iconColorClass}`}>
-          <Icon size={18} />
-        </div>
-      </div>
-    </motion.div>
-  );
-}
 
 const ACTION_BADGES: Record<string, { label: string; style: string }> = {
   assignment_created: { label: "Pairing created", style: "border-l-2 border-l-emerald-500 bg-emerald-950/40 text-emerald-400 border border-emerald-900/60" },
@@ -160,6 +110,7 @@ export default function TeamManagerDashboardPage() {
           borderAccentClass="border-l-cyan-500"
           iconColorClass="text-cyan-400"
           subtext="Active roster drivers"
+          motionVariants={itemVariants}
         />
         <StatCard
           label="Garage vehicles"
@@ -168,6 +119,7 @@ export default function TeamManagerDashboardPage() {
           borderAccentClass="border-l-blue-500"
           iconColorClass="text-blue-400"
           subtext="Available chassis"
+          motionVariants={itemVariants}
         />
         <StatCard
           label="Active pairings"
@@ -176,6 +128,7 @@ export default function TeamManagerDashboardPage() {
           borderAccentClass="border-l-emerald-500"
           iconColorClass="text-emerald-400"
           subtext="Driver ↔ Vehicle pairs"
+          motionVariants={itemVariants}
         />
         <StatCard
           label="Pairing alerts"
@@ -185,6 +138,7 @@ export default function TeamManagerDashboardPage() {
           iconColorClass={hasUnpaired ? "text-amber" : "text-slate-400"}
           subtext={`${data.unassigned_drivers_count} driver, ${data.unassigned_vehicles_count} car unassigned`}
           badge={hasUnpaired ? { text: "Requires attention", alert: true } : { text: "Fully paired", alert: false }}
+          motionVariants={itemVariants}
         />
       </div>
 
