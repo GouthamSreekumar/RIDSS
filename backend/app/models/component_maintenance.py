@@ -49,7 +49,24 @@ class Maintenance(Base):
     maintenance_date = Column(DateTime(timezone=True), nullable=False)
     description = Column(Text, nullable=True)
     status = Column(String, default=MaintenanceStatus.SCHEDULED.value, nullable=False)
+    source_template_id = Column(
+        String,
+        ForeignKey("maintenance_templates.template_id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    source_template_name = Column(String(60), nullable=True)
 
     vehicle = relationship("Vehicle", back_populates="maintenances")
     component = relationship("Component", back_populates="maintenances")
     mechanic = relationship("User", back_populates="maintenances")
+    part_usages = relationship(
+        "MaintenancePartUsage",
+        back_populates="maintenance",
+        cascade="all, delete-orphan",
+    )
+    checklist_items = relationship(
+        "MaintenanceChecklistItem",
+        back_populates="maintenance",
+        order_by="MaintenanceChecklistItem.position.asc()",
+        cascade="all, delete-orphan",
+    )

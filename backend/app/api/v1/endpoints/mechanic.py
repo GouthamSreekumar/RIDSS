@@ -18,17 +18,34 @@ from app.models.audit import AuditLog
 from app.models.component_maintenance import Component, Maintenance, MaintenanceStatus
 from app.models.driver import Driver
 from app.models.driver_vehicle_assignment import DriverVehicleAssignment
+from app.models.maintenance_template import MaintenanceChecklistItem
+from app.models.spare_part import MaintenancePartUsage
 from app.models.user import User
 from app.models.vehicle import Vehicle
 from app.schemas.mechanic import (
     BlueprintPartResponse,
+    ChecklistItemResponse,
+    ChecklistItemToggleRequest,
     ComponentCreate,
     ComponentResponse,
     ComponentStatusUpdate,
     MaintenanceCreate,
+    MaintenanceCalendarItem,
+    MaintenanceCalendarResponse,
+    MaintenanceRescheduleRequest,
     MaintenanceResponse,
+    MaintenanceTemplateCreate,
+    MaintenanceTemplateResponse,
+    MaintenanceTemplateUpdate,
     MaintenanceUpdate,
     MechanicDashboardSummary,
+    PlannedPartUsageResponse,
+    SparePartAdjustRequest,
+    SparePartCreate,
+    SparePartReceiveRequest,
+    SparePartResponse,
+    SparePartUpdate,
+    StockMovementResponse,
     VehicleBlueprintResponse,
     VehicleComponentDetailResponse,
     VehicleHealthSummary,
@@ -40,9 +57,38 @@ from app.services.blueprint_registry import (
     map_component_name_to_part_key,
     rollup_part_status,
 )
+from app.services.maintenance_calendar_service import (
+    get_mechanic_calendar,
+    parse_calendar_range,
+    reschedule_maintenance_work_order,
+)
+from app.services.maintenance_templates_service import (
+    copy_checklist_to_maintenance,
+    create_template,
+    duplicate_template,
+    list_templates,
+    set_template_active,
+    toggle_checklist_item,
+    update_template,
+    validate_checklist_before_completion,
+)
 from app.services.mechanic_health import (
     get_vehicle_health,
     notify_team_managers_on_critical_health,
+)
+from app.services.spare_parts_service import (
+    adjust_spare_part_stock,
+    attach_planned_parts_to_maintenance,
+    count_low_stock_parts,
+    create_spare_part,
+    get_planned_parts_responses,
+    handle_maintenance_completion_parts,
+    list_spare_part_movements,
+    list_spare_parts,
+    receive_spare_part_stock,
+    require_mechanic_only_permission,
+    set_spare_part_active,
+    update_spare_part,
 )
 
 logger = logging.getLogger(__name__)
@@ -67,7 +113,49 @@ def _verify_vehicle_team_access(vehicle: Optional[Vehicle], current_user: User) 
     return vehicle
 
 
-def _maintenance_to_response(m: Maintenance, vehicle_chassis: Optional[str] = None) -> MaintenanceResponse:
+def _maintenance_to_response(
+    m: Maintenance,
+    vehicle_chassis: Optional[str] = None,
+    planned_parts: Optional[List[PlannedPartUsageResponse]] = None,
+) -> MaintenanceResponse:
+    parts_out: List[PlannedPartUsageResponse] = planned_parts or []
+    if not parts_out and "part_usages" in m.__dict__ and m.part_usages:
+        for u in m.part_usages:
+            sp = u.spare_part
+            if sp:
+                parts_out.append(
+                    PlannedPartUsageResponse(
+                        usage_id=u.usage_id,
+                        spare_part_id=sp.spare_part_id,
+                        part_name=sp.name,
+                        part_number=sp.part_number,
+                        part_key=sp.part_key,
+                        quantity_planned=u.quantity_planned,
+                        current_stock=sp.quantity,
+                        low_stock_threshold=sp.low_stock_threshold,
+                        is_low_stock=sp.quantity <= sp.low_stock_threshold,
+                        would_be_short=sp.quantity < u.quantity_planned,
+                    )
+                )
+
+    checklist_out: List[ChecklistItemResponse] = []
+    if "checklist_items" in m.__dict__ and m.checklist_items:
+        for ci in sorted(m.checklist_items, key=lambda x: x.position):
+            done_user = ci.done_by_user if "done_by_user" in ci.__dict__ else None
+            checklist_out.append(
+                ChecklistItemResponse(
+                    checklist_item_id=ci.checklist_item_id,
+                    maintenance_id=ci.maintenance_id,
+                    position=ci.position,
+                    text=ci.text,
+                    done=bool(ci.done),
+                    done_by_user_id=ci.done_by_user_id,
+                    done_by_name=done_user.full_name if done_user else None,
+                    done_at=ci.done_at,
+                )
+            )
+    done_cnt = sum(1 for item in checklist_out if item.done)
+
     return MaintenanceResponse(
         maintenance_id=m.maintenance_id,
         vehicle_id=m.vehicle_id,
@@ -78,6 +166,12 @@ def _maintenance_to_response(m: Maintenance, vehicle_chassis: Optional[str] = No
         maintenance_date=m.maintenance_date,
         description=m.description,
         status=m.status,
+        source_template_id=getattr(m, "source_template_id", None),
+        source_template_name=getattr(m, "source_template_name", None),
+        checklist_items=checklist_out,
+        checklist_done_count=done_cnt,
+        checklist_total_count=len(checklist_out),
+        planned_parts=parts_out,
     )
 
 
@@ -144,7 +238,7 @@ async def get_mechanic_dashboard(
         .options(selectinload(AuditLog.user))
         .where(
             or_(
-                AuditLog.entity_type.in_(["Component", "Maintenance", "Vehicle"]),
+                AuditLog.entity_type.in_(["Component", "Maintenance", "Vehicle", "SparePart"]),
                 AuditLog.user_id == current_user.user_id,
             )
         )
@@ -174,12 +268,15 @@ async def get_mechanic_dashboard(
             }
         )
 
+    low_stock_parts_count = await count_low_stock_parts(db, team_id)
+
     return MechanicDashboardSummary(
         total_vehicles=total_vehicles,
         good_count=good_count,
         needs_attention_count=needs_attention_count,
         critical_count=critical_count,
         upcoming_maintenance_count=len(upcoming_list),
+        low_stock_parts_count=low_stock_parts_count,
         upcoming_maintenance=upcoming_list,
         recent_activity=recent_activity,
     )
@@ -315,6 +412,18 @@ async def get_vehicle_blueprint(
                 )
             )
 
+    all_team_parts = await list_spare_parts(db, team_id=vehicle.team_id, include_archived=False)
+    parts_by_bp_key: Dict[str, List[SparePartResponse]] = {}
+    for sp in all_team_parts:
+        if sp.part_key:
+            parts_by_bp_key.setdefault(sp.part_key, []).append(sp)
+
+    all_team_templates = await list_templates(db, team_id=vehicle.team_id, include_archived=False)
+    templates_by_bp_key: Dict[str, List[MaintenanceTemplateResponse]] = {}
+    for tpl in all_team_templates:
+        if tpl.part_key:
+            templates_by_bp_key.setdefault(tpl.part_key, []).append(tpl)
+
     parts_payload: List[BlueprintPartResponse] = []
     for spec in BLUEPRINT_PARTS:
         matched = by_part_key.get(spec.part_key, [])
@@ -366,6 +475,8 @@ async def get_vehicle_blueprint(
                 next_due_date=next_due_date,
                 open_maintenance_count=len(open_maints),
                 recent_maintenance=[_maintenance_to_response(m, vehicle.chassis) for m in part_maints[:5]],
+                matching_templates=templates_by_bp_key.get(spec.part_key, []),
+                matching_spare_parts=parts_by_bp_key.get(spec.part_key, []),
             )
         )
 
@@ -540,16 +651,49 @@ async def schedule_maintenance(
     if not mechanic:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Mechanic user not found.")
 
+    initial_status = (
+        MaintenanceStatus.COMPLETED.value
+        if payload.log_as_completed
+        else MaintenanceStatus.SCHEDULED.value
+    )
     maintenance = Maintenance(
         vehicle_id=payload.vehicle_id,
         component_id=payload.component_id,
         mechanic_id=mechanic_id,
         maintenance_date=payload.maintenance_date,
         description=payload.description,
-        status=MaintenanceStatus.SCHEDULED.value,
+        status=initial_status,
     )
     db.add(maintenance)
     await db.flush()
+
+    if payload.source_template_id or payload.checklist_items is not None:
+        await copy_checklist_to_maintenance(
+            db,
+            maintenance=maintenance,
+            team_id=vehicle.team_id,
+            source_template_id=payload.source_template_id,
+            custom_checklist_items=payload.checklist_items,
+        )
+
+    if payload.planned_parts:
+        await attach_planned_parts_to_maintenance(
+            db,
+            maintenance_id=maintenance.maintenance_id,
+            team_id=vehicle.team_id,
+            planned_parts=payload.planned_parts,
+        )
+
+    completion_parts_info: Dict[str, Any] = {}
+    if payload.log_as_completed and payload.planned_parts:
+        completion_parts_info = await handle_maintenance_completion_parts(
+            db,
+            maintenance_id=maintenance.maintenance_id,
+            team_id=vehicle.team_id,
+            current_user=current_user,
+            override_without_parts=False,
+            override_reason=None,
+        )
 
     # Log Audit Event
     await log_audit_event(
@@ -565,24 +709,27 @@ async def schedule_maintenance(
             "mechanic_id": mechanic_id,
             "maintenance_date": payload.maintenance_date.isoformat(),
             "description": payload.description,
+            "status": initial_status,
+            "source_template_id": maintenance.source_template_id,
+            "source_template_name": maintenance.source_template_name,
+            "planned_parts": [p.model_dump() for p in payload.planned_parts],
+            "parts_result": completion_parts_info or None,
         },
         request=request,
     )
 
     await db.commit()
-    await db.refresh(maintenance)
-
-    return MaintenanceResponse(
-        maintenance_id=maintenance.maintenance_id,
-        vehicle_id=maintenance.vehicle_id,
-        component_id=maintenance.component_id,
-        vehicle_chassis=vehicle.chassis,
-        mechanic_id=maintenance.mechanic_id,
-        mechanic_name=mechanic.full_name,
-        maintenance_date=maintenance.maintenance_date,
-        description=maintenance.description,
-        status=maintenance.status,
+    full_m_res = await db.execute(
+        select(Maintenance)
+        .options(
+            selectinload(Maintenance.vehicle),
+            selectinload(Maintenance.mechanic),
+            selectinload(Maintenance.part_usages).selectinload(MaintenancePartUsage.spare_part),
+            selectinload(Maintenance.checklist_items).selectinload(MaintenanceChecklistItem.done_by_user),
+        )
+        .where(Maintenance.maintenance_id == maintenance.maintenance_id)
     )
+    return _maintenance_to_response(full_m_res.scalar_one())
 
 
 # ── 6. Update Maintenance Status Endpoint ───────────────────────────────────
@@ -602,9 +749,32 @@ async def update_maintenance(
     maintenance = maint_res.scalar_one_or_none()
     if not maintenance:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Maintenance log not found.")
-    _verify_vehicle_team_access(maintenance.vehicle, current_user)
+    vehicle = _verify_vehicle_team_access(maintenance.vehicle, current_user)
 
     old_status = maintenance.status
+    parts_completion_info: Dict[str, Any] = {"deducted_parts": [], "override": False}
+    checklist_completion_info: Dict[str, Any] = {"unticked_override": False, "unticked_count": 0}
+
+    # Check unticked checklist items + deduct planned spare parts when transitioning into `completed`
+    if (
+        old_status != MaintenanceStatus.COMPLETED.value
+        and payload.status == MaintenanceStatus.COMPLETED.value
+    ):
+        checklist_completion_info = await validate_checklist_before_completion(
+            db,
+            maintenance_id=maintenance.maintenance_id,
+            complete_with_unticked_checklist=payload.complete_with_unticked_checklist,
+            unticked_checklist_note=payload.unticked_checklist_note,
+        )
+        parts_completion_info = await handle_maintenance_completion_parts(
+            db,
+            maintenance_id=maintenance.maintenance_id,
+            team_id=vehicle.team_id,
+            current_user=current_user,
+            override_without_parts=payload.override_without_parts,
+            override_reason=payload.override_reason,
+        )
+
     maintenance.status = payload.status
 
     updated_comp_info = None
@@ -630,6 +800,36 @@ async def update_maintenance(
     # Recalculate vehicle health
     health_info = await get_vehicle_health(db, maintenance.vehicle_id)
 
+    if checklist_completion_info.get("unticked_override"):
+        await log_audit_event(
+            db=db,
+            user_id=current_user.user_id,
+            action="maintenance_completed_with_unticked_checklist",
+            entity_type="Maintenance",
+            entity_id=maintenance.maintenance_id,
+            details={
+                "vehicle_id": maintenance.vehicle_id,
+                "unticked_checklist_note": checklist_completion_info.get("unticked_checklist_note"),
+                "unticked_items": checklist_completion_info.get("unticked_items"),
+            },
+            request=request,
+        )
+
+    if parts_completion_info.get("override"):
+        await log_audit_event(
+            db=db,
+            user_id=current_user.user_id,
+            action="maintenance_completed_without_parts",
+            entity_type="Maintenance",
+            entity_id=maintenance.maintenance_id,
+            details={
+                "vehicle_id": maintenance.vehicle_id,
+                "override_reason": parts_completion_info.get("override_reason"),
+                "skipped_parts": parts_completion_info.get("skipped_parts"),
+            },
+            request=request,
+        )
+
     # Log Audit Event
     await log_audit_event(
         db=db,
@@ -643,6 +843,8 @@ async def update_maintenance(
             "new_status": maintenance.status,
             "updated_component": updated_comp_info,
             "rolled_up_vehicle_health": health_info["health_status"],
+            "parts_result": parts_completion_info,
+            "checklist_result": checklist_completion_info,
         },
         request=request,
     )
@@ -655,12 +857,20 @@ async def update_maintenance(
         )
 
     await db.commit()
-    await db.refresh(maintenance)
+    full_m_res = await db.execute(
+        select(Maintenance)
+        .options(
+            selectinload(Maintenance.vehicle),
+            selectinload(Maintenance.mechanic),
+            selectinload(Maintenance.part_usages).selectinload(MaintenancePartUsage.spare_part),
+            selectinload(Maintenance.checklist_items).selectinload(MaintenanceChecklistItem.done_by_user),
+        )
+        .where(Maintenance.maintenance_id == maintenance.maintenance_id)
+    )
+    return _maintenance_to_response(full_m_res.scalar_one())
 
-    return _maintenance_to_response(maintenance)
 
-
-# ── 7. Maintenance History Endpoint ─────────────────────────────────────────
+# ── 7. Maintenance History & Detail Endpoints ────────────────────────────────
 @router.get("/maintenance/history", response_model=List[MaintenanceResponse])
 async def get_maintenance_history(
     vehicle_id: Optional[str] = Query(None, description="Filter maintenance by vehicle ID"),
@@ -671,7 +881,12 @@ async def get_maintenance_history(
 
     query = (
         select(Maintenance)
-        .options(selectinload(Maintenance.vehicle), selectinload(Maintenance.mechanic))
+        .options(
+            selectinload(Maintenance.vehicle),
+            selectinload(Maintenance.mechanic),
+            selectinload(Maintenance.part_usages).selectinload(MaintenancePartUsage.spare_part),
+            selectinload(Maintenance.checklist_items).selectinload(MaintenanceChecklistItem.done_by_user),
+        )
     )
 
     if vehicle_id:
@@ -687,3 +902,340 @@ async def get_maintenance_history(
     maintenances = res.scalars().all()
 
     return [_maintenance_to_response(m) for m in maintenances]
+
+
+@router.get("/maintenance/{maintenance_id}", response_model=MaintenanceResponse)
+async def get_maintenance_detail(
+    maintenance_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_mechanic_only_permission("maintenance:read")),
+) -> MaintenanceResponse:
+    res = await db.execute(
+        select(Maintenance)
+        .options(
+            selectinload(Maintenance.vehicle),
+            selectinload(Maintenance.mechanic),
+            selectinload(Maintenance.part_usages).selectinload(MaintenancePartUsage.spare_part),
+            selectinload(Maintenance.checklist_items).selectinload(MaintenanceChecklistItem.done_by_user),
+        )
+        .where(Maintenance.maintenance_id == maintenance_id)
+    )
+    maint = res.scalar_one_or_none()
+    if not maint:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Maintenance work order not found.")
+    _verify_vehicle_team_access(maint.vehicle, current_user)
+    return _maintenance_to_response(maint)
+
+
+@router.patch(
+    "/maintenance/{maintenance_id}/checklist/{checklist_item_id}",
+    response_model=ChecklistItemResponse,
+)
+async def toggle_maintenance_checklist_item_endpoint(
+    maintenance_id: str,
+    checklist_item_id: str,
+    payload: ChecklistItemToggleRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_mechanic_only_permission("maintenance:update")),
+) -> ChecklistItemResponse:
+    m_res = await db.execute(
+        select(Maintenance).options(selectinload(Maintenance.vehicle)).where(Maintenance.maintenance_id == maintenance_id)
+    )
+    maint = m_res.scalar_one_or_none()
+    if not maint:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Maintenance work order not found.")
+    _verify_vehicle_team_access(maint.vehicle, current_user)
+
+    return await toggle_checklist_item(
+        db,
+        maintenance_id=maintenance_id,
+        checklist_item_id=checklist_item_id,
+        done=payload.done,
+        current_user=current_user,
+        request=request,
+    )
+
+
+# ── 8. Spare Parts Inventory Endpoints (Phase A — Mechanic Role Only) ───────
+@router.get("/spare-parts", response_model=List[SparePartResponse])
+async def get_spare_parts_endpoint(
+    search: Optional[str] = Query(None),
+    low_stock_only: bool = Query(False),
+    part_key: Optional[str] = Query(None),
+    include_archived: bool = Query(False),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_mechanic_only_permission("spare_parts:manage")),
+) -> List[SparePartResponse]:
+    return await list_spare_parts(
+        db,
+        team_id=current_user.team_id,  # type: ignore[arg-type]
+        search=search,
+        low_stock_only=low_stock_only,
+        part_key=part_key,
+        include_archived=include_archived,
+    )
+
+
+@router.post("/spare-parts", response_model=SparePartResponse, status_code=status.HTTP_201_CREATED)
+async def create_spare_part_endpoint(
+    payload: SparePartCreate,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_mechanic_only_permission("spare_parts:manage")),
+) -> SparePartResponse:
+    return await create_spare_part(
+        db,
+        team_id=current_user.team_id,  # type: ignore[arg-type]
+        payload=payload,
+        current_user=current_user,
+        request=request,
+    )
+
+
+@router.patch("/spare-parts/{spare_part_id}", response_model=SparePartResponse)
+async def update_spare_part_endpoint(
+    spare_part_id: str,
+    payload: SparePartUpdate,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_mechanic_only_permission("spare_parts:manage")),
+) -> SparePartResponse:
+    return await update_spare_part(
+        db,
+        spare_part_id=spare_part_id,
+        team_id=current_user.team_id,  # type: ignore[arg-type]
+        payload=payload,
+        current_user=current_user,
+        request=request,
+    )
+
+
+@router.post("/spare-parts/{spare_part_id}/archive", response_model=SparePartResponse)
+async def archive_spare_part_endpoint(
+    spare_part_id: str,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_mechanic_only_permission("spare_parts:manage")),
+) -> SparePartResponse:
+    return await set_spare_part_active(
+        db,
+        spare_part_id=spare_part_id,
+        team_id=current_user.team_id,  # type: ignore[arg-type]
+        active=False,
+        current_user=current_user,
+        request=request,
+    )
+
+
+@router.post("/spare-parts/{spare_part_id}/restore", response_model=SparePartResponse)
+async def restore_spare_part_endpoint(
+    spare_part_id: str,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_mechanic_only_permission("spare_parts:manage")),
+) -> SparePartResponse:
+    return await set_spare_part_active(
+        db,
+        spare_part_id=spare_part_id,
+        team_id=current_user.team_id,  # type: ignore[arg-type]
+        active=True,
+        current_user=current_user,
+        request=request,
+    )
+
+
+@router.post("/spare-parts/{spare_part_id}/receive", response_model=SparePartResponse)
+async def receive_spare_part_stock_endpoint(
+    spare_part_id: str,
+    payload: SparePartReceiveRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_mechanic_only_permission("spare_parts:manage")),
+) -> SparePartResponse:
+    return await receive_spare_part_stock(
+        db,
+        spare_part_id=spare_part_id,
+        team_id=current_user.team_id,  # type: ignore[arg-type]
+        payload=payload,
+        current_user=current_user,
+        request=request,
+    )
+
+
+@router.post("/spare-parts/{spare_part_id}/adjust", response_model=SparePartResponse)
+async def adjust_spare_part_stock_endpoint(
+    spare_part_id: str,
+    payload: SparePartAdjustRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_mechanic_only_permission("spare_parts:manage")),
+) -> SparePartResponse:
+    return await adjust_spare_part_stock(
+        db,
+        spare_part_id=spare_part_id,
+        team_id=current_user.team_id,  # type: ignore[arg-type]
+        payload=payload,
+        current_user=current_user,
+        request=request,
+    )
+
+
+@router.get("/spare-parts/{spare_part_id}/movements", response_model=List[StockMovementResponse])
+async def get_spare_part_movements_endpoint(
+    spare_part_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_mechanic_only_permission("spare_parts:manage")),
+) -> List[StockMovementResponse]:
+    return await list_spare_part_movements(
+        db,
+        spare_part_id=spare_part_id,
+        team_id=current_user.team_id,  # type: ignore[arg-type]
+    )
+
+
+# ── 9. Maintenance Templates Endpoints (Phase B — Mechanic Role Only) ───────
+@router.get("/templates", response_model=List[MaintenanceTemplateResponse])
+async def get_maintenance_templates_endpoint(
+    search: Optional[str] = Query(None),
+    part_key: Optional[str] = Query(None),
+    include_archived: bool = Query(False),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_mechanic_only_permission("maintenance_templates:manage")),
+) -> List[MaintenanceTemplateResponse]:
+    return await list_templates(
+        db,
+        team_id=current_user.team_id,  # type: ignore[arg-type]
+        search=search,
+        part_key=part_key,
+        include_archived=include_archived,
+    )
+
+
+@router.post("/templates", response_model=MaintenanceTemplateResponse, status_code=status.HTTP_201_CREATED)
+async def create_maintenance_template_endpoint(
+    payload: MaintenanceTemplateCreate,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_mechanic_only_permission("maintenance_templates:manage")),
+) -> MaintenanceTemplateResponse:
+    return await create_template(
+        db,
+        team_id=current_user.team_id,  # type: ignore[arg-type]
+        payload=payload,
+        current_user=current_user,
+        request=request,
+    )
+
+
+@router.patch("/templates/{template_id}", response_model=MaintenanceTemplateResponse)
+async def update_maintenance_template_endpoint(
+    template_id: str,
+    payload: MaintenanceTemplateUpdate,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_mechanic_only_permission("maintenance_templates:manage")),
+) -> MaintenanceTemplateResponse:
+    return await update_template(
+        db,
+        template_id=template_id,
+        team_id=current_user.team_id,  # type: ignore[arg-type]
+        payload=payload,
+        current_user=current_user,
+        request=request,
+    )
+
+
+@router.post("/templates/{template_id}/duplicate", response_model=MaintenanceTemplateResponse, status_code=status.HTTP_201_CREATED)
+async def duplicate_maintenance_template_endpoint(
+    template_id: str,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_mechanic_only_permission("maintenance_templates:manage")),
+) -> MaintenanceTemplateResponse:
+    return await duplicate_template(
+        db,
+        template_id=template_id,
+        team_id=current_user.team_id,  # type: ignore[arg-type]
+        current_user=current_user,
+        request=request,
+    )
+
+
+@router.post("/templates/{template_id}/archive", response_model=MaintenanceTemplateResponse)
+async def archive_maintenance_template_endpoint(
+    template_id: str,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_mechanic_only_permission("maintenance_templates:manage")),
+) -> MaintenanceTemplateResponse:
+    return await set_template_active(
+        db,
+        template_id=template_id,
+        team_id=current_user.team_id,  # type: ignore[arg-type]
+        active=False,
+        current_user=current_user,
+        request=request,
+    )
+
+
+@router.post("/templates/{template_id}/restore", response_model=MaintenanceTemplateResponse)
+async def restore_maintenance_template_endpoint(
+    template_id: str,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_mechanic_only_permission("maintenance_templates:manage")),
+) -> MaintenanceTemplateResponse:
+    return await set_template_active(
+        db,
+        template_id=template_id,
+        team_id=current_user.team_id,  # type: ignore[arg-type]
+        active=True,
+        current_user=current_user,
+        request=request,
+    )
+
+
+# ── 10. Maintenance Calendar Endpoints (Phase C — Mechanic Role Only) ─────────
+@router.get("/calendar", response_model=MaintenanceCalendarResponse)
+async def get_mechanic_calendar_endpoint(
+    start: Optional[str] = Query(None, description="ISO start date/datetime"),
+    end: Optional[str] = Query(None, description="ISO end date/datetime"),
+    vehicle_id: Optional[str] = Query(None, description="Filter by vehicle ID"),
+    status_filter: Optional[str] = Query(None, alias="status", description="scheduled | in_progress | completed | overdue | all"),
+    part_key: Optional[str] = Query(None, description="Filter by component part_key"),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_mechanic_only_permission("maintenance:read")),
+) -> MaintenanceCalendarResponse:
+    s_dt, e_dt = parse_calendar_range(start, end)
+    if vehicle_id:
+        v_res = await db.execute(select(Vehicle).where(Vehicle.vehicle_id == vehicle_id))
+        _verify_vehicle_team_access(v_res.scalar_one_or_none(), current_user)
+
+    return await get_mechanic_calendar(
+        db,
+        team_id=_get_user_team_filter(current_user),
+        start=s_dt,
+        end=e_dt,
+        vehicle_id=vehicle_id,
+        status_filter=status_filter,
+        part_key=part_key,
+    )
+
+
+@router.patch("/maintenance/{maintenance_id}/reschedule", response_model=MaintenanceCalendarItem)
+async def reschedule_maintenance_endpoint(
+    maintenance_id: str,
+    payload: MaintenanceRescheduleRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_mechanic_only_permission("maintenance:update")),
+) -> MaintenanceCalendarItem:
+    return await reschedule_maintenance_work_order(
+        db,
+        maintenance_id=maintenance_id,
+        team_id=_get_user_team_filter(current_user),
+        payload=payload,
+        current_user=current_user,
+        request=request,
+    )

@@ -5,9 +5,11 @@ import {
   AlertTriangle,
   Calendar,
   CheckCircle2,
+  ClipboardList,
   Clock,
   Filter,
   HelpCircle,
+  Package,
   Plus,
   RefreshCw,
   ShieldAlert,
@@ -120,6 +122,7 @@ export function VehicleBlueprintView({
     vehicleId: string;
     componentId?: string;
     description: string;
+    templateId?: string;
   } | null>(null);
 
   const parts = blueprint?.parts ?? [];
@@ -694,6 +697,91 @@ export function VehicleBlueprintView({
                 </div>
               )}
 
+              {/* Matching Spare Parts for this Subsystem */}
+              {selectedPart.matching_spare_parts && selectedPart.matching_spare_parts.length > 0 && (
+                <div
+                  data-testid="detail-matching-spare-parts"
+                  className="border-t border-slate-800 pt-3 space-y-2"
+                >
+                  <h4 className="text-xs font-mono font-semibold text-slate-300 flex items-center gap-1.5">
+                    <Package size={12} className="text-cyan-400" aria-hidden="true" />
+                    Matching spare parts ({selectedPart.matching_spare_parts.length})
+                  </h4>
+                  <ul className="space-y-1.5 text-xs font-mono">
+                    {selectedPart.matching_spare_parts.map((sp) => (
+                      <li
+                        key={sp.spare_part_id}
+                        className="flex items-center justify-between gap-2 border border-slate-800 bg-slate-950 px-2.5 py-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-slate-100 truncate">{sp.name}</div>
+                          {sp.part_number && (
+                            <div className="text-[10px] text-slate-500">{sp.part_number}</div>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="text-[11px] text-slate-300">Qty {sp.quantity}</span>
+                          {sp.quantity === 0 ? (
+                            <span className="border border-red-500/50 bg-red-950/50 px-1.5 py-0.5 text-[10px] text-red-300 font-bold">
+                              Out of stock
+                            </span>
+                          ) : sp.is_low_stock ? (
+                            <span className="border border-amber/50 bg-amber/15 px-1.5 py-0.5 text-[10px] text-amber font-bold">
+                              Low stock
+                            </span>
+                          ) : null}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {/* Matching Maintenance Templates */}
+              {selectedPart.matching_templates && selectedPart.matching_templates.length > 0 && (
+                <div
+                  data-testid="detail-matching-templates"
+                  className="border-t border-slate-800 pt-3 space-y-2"
+                >
+                  <h4 className="text-xs font-mono font-semibold text-slate-300 flex items-center gap-1.5">
+                    <ClipboardList size={12} className="text-ferrari-red" aria-hidden="true" />
+                    Maintenance templates ({selectedPart.matching_templates.length})
+                  </h4>
+                  <ul className="space-y-2 text-xs font-mono">
+                    {selectedPart.matching_templates.map((tpl) => (
+                      <li
+                        key={tpl.template_id}
+                        className="border border-slate-800 bg-slate-950 p-2.5 space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-slate-100">{tpl.name}</span>
+                          <span className="text-[10px] text-slate-400">
+                            {tpl.step_count} steps
+                            {tpl.estimated_minutes ? ` · ${tpl.estimated_minutes}m` : ""}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          data-testid={`blueprint-schedule-template-${tpl.template_id}`}
+                          onClick={() =>
+                            setScheduleTarget({
+                              vehicleId: blueprint.vehicle_id,
+                              componentId: selectedPart.components[0]?.component_id,
+                              description: tpl.description?.trim() || `${tpl.name}: ${selectedPart.display_name}`,
+                              templateId: tpl.template_id,
+                            })
+                          }
+                          className="w-full flex items-center justify-center gap-1.5 border border-cyan-500/50 bg-cyan-950/30 py-1.5 text-[11px] font-semibold text-cyan-300 hover:bg-cyan-900/40 transition-colors"
+                        >
+                          <ClipboardList size={12} aria-hidden="true" />
+                          Schedule with template
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
               {/* Recent Part Maintenance History */}
               <div className="border-t border-slate-800 pt-3 space-y-2">
                 <h4 className="text-xs font-mono font-semibold text-slate-300 flex items-center gap-1.5">
@@ -745,6 +833,7 @@ export function VehicleBlueprintView({
           defaultVehicleId={scheduleTarget.vehicleId}
           defaultComponentId={scheduleTarget.componentId}
           defaultDescription={scheduleTarget.description}
+          defaultTemplateId={scheduleTarget.templateId}
           onClose={() => setScheduleTarget(null)}
         />
       )}

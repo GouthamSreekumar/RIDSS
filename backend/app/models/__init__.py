@@ -11,6 +11,18 @@ from app.models.driver import Driver
 from app.models.vehicle import Vehicle, VehicleStatus
 from app.models.race_circuit import Circuit, Race
 from app.models.component_maintenance import Component, Maintenance, ComponentStatus, MaintenanceStatus
+from app.models.spare_part import (
+    SparePart,
+    StockMovement,
+    MaintenancePartUsage,
+    StockMovementReason,
+)
+from app.models.maintenance_template import (
+    MaintenanceTemplate,
+    MaintenanceTemplateStep,
+    MaintenanceTemplatePart,
+    MaintenanceChecklistItem,
+)
 from app.models.notification import Notification, NotificationStatus
 from app.models.report import Report
 from app.models.driver_vehicle_assignment import DriverVehicleAssignment
@@ -38,6 +50,14 @@ __all__ = [
     "Race",
     "Component",
     "Maintenance",
+    "SparePart",
+    "StockMovement",
+    "MaintenancePartUsage",
+    "StockMovementReason",
+    "MaintenanceTemplate",
+    "MaintenanceTemplateStep",
+    "MaintenanceTemplatePart",
+    "MaintenanceChecklistItem",
     "ComponentStatus",
     "MaintenanceStatus",
     "Notification",

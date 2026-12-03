@@ -281,3 +281,57 @@ Last updated: 2026-08-16
   - `pytest tests/ -v` (`backend/tests/test_mechanic_blueprint.py`, `test_season_results_loader.py`, `test_team_manager_seasons.py`): **16 passed** (added `test_hotspot_bounding_boxes_min_hit_area_alignment_and_label_clearances`).
   - `tsc.cmd --noEmit`: **0 errors**.
   - `pytest selenium_tests/test_17_mechanic_blueprint.py -v`: **2 passed** (`test_hotspot_and_list_selection_filter_keyboard_critical_block_and_notification`, `test_unauthorized_roles_denied_and_existing_mechanic_screens_regression`).
+
+## Mechanic Extras — Phase A: Spare Parts Inventory
+- **Tables & Migration (`backend/alembic/versions/0016_mechanic_spare_parts.py`):**
+  - Added `spare_parts` (`spare_part_id`, `team_id`, `name`, nullable `part_number` with case-insensitive partial unique index per team, `part_key`, `quantity >= 0`, `low_stock_threshold >= 0`, `supplier`, `notes`, `active`, timestamps), `stock_movements` (`movement_id`, `spare_part_id`, signed non-zero `delta`, `reason`: `received | used_in_maintenance | adjustment | correction`, `note`, nullable `maintenance_id`, `user_id`, `created_at`), and `maintenance_part_usages` (`usage_id`, `maintenance_id`, `spare_part_id`, `quantity_planned >= 1`).
+  - Seeded `spare_parts:manage` permission (`module = 'spare_parts'`) exclusively on the `Mechanic` role (visible in Admin Role Matrix; `Administrator` and all other roles receive `403`).
+- **Service Layer & Concurrency Rules (`backend/app/services/spare_parts_service.py`):**
+  - Enforced `require_mechanic_only_permission("spare_parts:manage")` + server-side `team_id` scoping (`404` missing, `403` cross-team / non-Mechanic).
+  - All stock mutations execute via `apply_stock_movement()` using atomic conditional SQL `UPDATE spare_parts SET quantity = quantity + delta WHERE ... AND (quantity + delta) >= 0` + `StockMovement` insert inside the same transaction (blocking negative stock and concurrent overselling). Multi-part deductions sort `spare_part_id` ascending to prevent lock deadlocks.
+  - Low-stock definition: `quantity <= low_stock_threshold` (`is_low_stock`).
+  - **Stock deduction on completion:** Planned parts are selected when scheduling (showing a non-blocking low-stock/shortfall warning) and deducted atomically when maintenance transitions to `completed`. Insufficient stock blocks completion with HTTP `409` (`INSUFFICIENT_STOCK`) listing short parts, with an explicit audited override (`override_without_parts=True` + required `override_reason`, logged as `maintenance_completed_without_parts`).
+  - Enforced mirrored rules on `MaintenanceCreate`: trimmed `description` (1–500 chars, no control chars), past dates rejected unless `log_as_completed=True`.
+- **Endpoints (`backend/app/api/v1/endpoints/mechanic.py`):**
+  - `GET/POST /api/v1/mechanic/spare-parts`, `PATCH /api/v1/mechanic/spare-parts/{id}`, `POST /archive`, `POST /restore`, `POST /receive`, `POST /adjust`, `GET /movements`; updated `GET /dashboard` (`low_stock_parts_count`) and maintenance endpoints (`planned_parts`).
+- **Shared Validation, Form Fields & Frontend UI:**
+  - Created `frontend/lib/validation.ts`, `frontend/components/forms/FormFields.tsx` (accessible RHF + Zod field primitives with ARIA errors), and `frontend/features/mechanic/schemas/mechanicSchemas.ts`.
+  - Built `/mechanic/spare-parts` (`frontend/app/(protected)/mechanic/spare-parts/page.tsx`) with search, `part_key` filter, low-stock filter, archive/restore, stock progress bar + `Low stock` text tag, movement history drawer, and `<ForbiddenAccessCard />` denial for non-Mechanic roles; added shared `<StatCard />` Low-stock KPI on `/mechanic` dashboard, sidebar link in `MechanicSidebar.tsx`, planned-parts warning on `ScheduleMaintenanceModal.tsx`, and shortage override dialog on `mechanic/maintenance/page.tsx`.
+- **Open Items / Assumptions Kept Explicit:**
+  - Stock deducts upon completion (`completed`), not scheduling; overrides require explicit justification and write an audit entry.
+  - Pre-existing inline health cards on `mechanic/page.tsx` remain untouched (only the new Low-stock card uses shared `StatCard`).
+- **Tests Verified (Phase A):**
+  - `pytest tests/ -v` (includes `tests/test_mechanic_spare_parts.py`): **21 passed**.
+  - `tsc.cmd --noEmit`: **0 errors**.
+  - `pytest selenium_tests/test_17_mechanic_blueprint.py selenium_tests/test_18_mechanic_spare_parts.py -v`: **4 passed**.
+
+## Mechanic Extras — Phase B: Maintenance Templates & Checklists
+- **Tables & Migration (`backend/alembic/versions/0017_mechanic_templates_checklists.py`):**
+  - Added `maintenance_templates` (`template_id`, `team_id`, `name` 3–60 chars case-insensitively unique per team, `description` <=300, nullable `part_key`, nullable `estimated_minutes` 1–10080, `active`, timestamps), `maintenance_template_steps` (1–30 ordered steps per template, 3–200 chars, case-insensitively unique per template), `maintenance_template_parts` (default planned spare parts), and `maintenance_checklist_items` (`checklist_item_id`, `maintenance_id`, `position`, `text`, `done`, `done_by_user_id`, `done_at`), plus nullable `maintenances.source_template_id` and `maintenances.source_template_name`.
+  - Seeded `maintenance_templates:manage` (`module = 'maintenance_templates'`) exclusively onto the `Mechanic` role (`Administrator` and all other roles receive `403`). Idempotent Alembic migration verified twice against PostgreSQL and SQLite.
+- **Service Layer & Checklist Snapshot Rules (`backend/app/services/maintenance_templates_service.py`):**
+  - Implemented template CRUD, `duplicate` (`(Copy)` / `(Copy N)` naming), `archive`/`restore` (soft archive, no hard-deletes), `copy_checklist_to_maintenance` (snapshot copied when scheduling so subsequent template edits leave existing work orders unaffected), `toggle_checklist_item` (records `done_by_user_id`, `done_by_name`, `done_at` + writes `AuditLog`; rejected with `400` once maintenance is `completed`), and `validate_checklist_before_completion` (returns `409 UNTICKED_CHECKLIST` unless `complete_with_unticked_checklist=True` with required `unticked_checklist_note`, logged as `maintenance_completed_with_unticked_checklist`).
+- **Endpoints & Blueprint Integration (`backend/app/api/v1/endpoints/mechanic.py`):**
+  - Added `GET/POST /api/v1/mechanic/templates`, `PATCH /api/v1/mechanic/templates/{template_id}`, `POST /duplicate`, `POST /archive`, `POST /restore`, `GET /api/v1/mechanic/maintenance/{maintenance_id}`, and `PATCH /api/v1/mechanic/maintenance/{maintenance_id}/checklist/{checklist_item_id}`.
+  - Updated `GET /api/v1/mechanic/vehicles/{vehicle_id}/blueprint` so each part includes `matching_templates` (active templates for that `part_key`) and `matching_spare_parts` (active spare parts with stock/low-stock indicators).
+- **Frontend UI & Validation (`frontend/`):**
+  - Extended `frontend/lib/validation.ts` (`untickedCount`/`untickedItems` parsing), `frontend/features/mechanic/schemas/mechanicSchemas.ts` (`maintenanceTemplateSchema`), `frontend/features/mechanic/api/mechanicApi.ts`, and `frontend/components/mechanic/MechanicSidebar.tsx`.
+  - Created `/mechanic/templates` (`frontend/app/(protected)/mechanic/templates/page.tsx`) with search, `part_key` filter, `Show archived` toggle, reorderable step builder (Up/Down/Add/Remove), default spare parts picker, Duplicate/Archive/Restore actions, `<EmptySectorHUD />`, `<StatCard />`, and `<ForbiddenAccessCard />`.
+  - Updated `frontend/components/mechanic/ScheduleMaintenanceModal.tsx` (optional template selector pre-filling ordered checklist steps & default parts cleanly editable before submit), `frontend/app/(protected)/mechanic/maintenance/page.tsx` (`ChecklistDrawerModal` live progress & step attribution, template badge + progress in table, `complete-unticked-checklist-panel` confirmation flow alongside spare-part shortage override), and `frontend/components/mechanic/VehicleBlueprintView.tsx` (`matching_spare_parts` stock tags & `matching_templates` `"Schedule with template"` shortcut).
+- **Tests Verified (Phase B):**
+  - `pytest tests/ -v` (includes `tests/test_mechanic_templates.py`): **25 passed**.
+  - `tsc.cmd --noEmit`: **0 errors**.
+  - `pytest selenium_tests/test_17_mechanic_blueprint.py selenium_tests/test_18_mechanic_spare_parts.py selenium_tests/test_19_mechanic_templates.py -v`: **6 passed**.
+
+## Mechanic Extras — Phase C: Maintenance Calendar
+- **Service Layer & Endpoints (`backend/app/services/maintenance_calendar_service.py`, `backend/app/api/v1/endpoints/mechanic.py`, `backend/app/schemas/mechanic.py`):**
+  - Added `GET /api/v1/mechanic/calendar` with `start`, `end` (validated <= 366 days, `end >= start`), `vehicle_id` (`_verify_vehicle_team_access` -> `404` / `403`), `status` (`scheduled | in_progress | completed | overdue | all`), and `part_key` filters. Computes server-side `is_overdue`, `has_short_parts`, KPI summary counts (`scheduled_count`, `in_progress_count`, `completed_count`, `overdue_count`, `short_parts_count`), and matching `Race` calendar markers within range.
+  - Added `PATCH /api/v1/mechanic/maintenance/{maintenance_id}/reschedule` (`MaintenanceRescheduleRequest`) rejecting past dates (`422`) and `completed` records (`400`), enforcing team scoping (`403` / `404`), updating `maintenance_date` and optional trimmed `description`, and logging `AuditLog(action="maintenance_rescheduled")`.
+  - Both endpoints strictly enforce `require_mechanic_only_permission` (`Administrator` and non-Mechanic roles receive `403`).
+- **Frontend UI & Integration (`frontend/`):**
+  - Added `Calendar` navigation item (`/mechanic/calendar`, `CalendarDays`) to `frontend/components/mechanic/MechanicSidebar.tsx`, extended `frontend/features/mechanic/schemas/mechanicSchemas.ts` (`rescheduleMaintenanceSchema`) and `frontend/features/mechanic/api/mechanicApi.ts` (`useMechanicCalendar`, `useRescheduleMaintenance`, plus `["maintenance-calendar"]` query invalidation across scheduling, status updates, and checklist toggles).
+  - Created `/mechanic/calendar` (`frontend/app/(protected)/mechanic/calendar/page.tsx`) with month navigation (`Prev`, `Today`, `Next`), `Month` 7-column grid + `Agenda` list toggle, 4 shared `<StatCard />` KPIs (`Scheduled`, `In progress`, `Completed`, `Overdue work orders`), vehicle/status/subsystem filters, `<EmptySectorHUD />` empty state, quick `+` date scheduling pre-filling `<ScheduleMaintenanceModal />`, non-colour status badges (`SCH`, `WIP`, `DONE`, `OVERDUE`, `[SHORT]`), `CalendarEventModal` for inspecting & rescheduling open work orders, and `<ForbiddenAccessCard />` denial for non-Mechanic roles.
+- **Tests Verified (Phase C):**
+  - `pytest tests/ -v` (includes `tests/test_mechanic_calendar.py`): **27 passed**.
+  - `tsc.cmd --noEmit`: **0 errors**.
+  - `pytest selenium_tests/test_17_mechanic_blueprint.py selenium_tests/test_18_mechanic_spare_parts.py selenium_tests/test_19_mechanic_templates.py selenium_tests/test_20_mechanic_calendar.py -v`: **8 passed**.

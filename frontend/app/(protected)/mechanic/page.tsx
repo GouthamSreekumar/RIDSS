@@ -10,9 +10,11 @@ import {
   CheckCircle2,
   ChevronRight,
   Clock,
+  Package,
   ShieldAlert,
   Wrench,
 } from "lucide-react";
+import { StatCard } from "@/components/ui/StatCard";
 import { useMechanicDashboard } from "@/features/mechanic/api/mechanicApi";
 
 export default function MechanicDashboardPage() {
@@ -111,6 +113,26 @@ export default function MechanicDashboardPage() {
             <ShieldAlert size={18} />
           </div>
         </div>
+      </div>
+
+      {/* Inventory Low-Stock Summary (Shared StatCard) */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Link href="/mechanic/spare-parts?low_stock=true" className="block hover:opacity-95 transition-opacity">
+          <StatCard
+            testId="mechanic-low-stock-stat"
+            label="Low-stock spare parts"
+            value={dashboard.low_stock_parts_count ?? 0}
+            icon={Package}
+            borderAccentClass={dashboard.low_stock_parts_count > 0 ? "border-l-amber" : "border-l-emerald-500"}
+            iconColorClass={dashboard.low_stock_parts_count > 0 ? "text-amber" : "text-emerald-400"}
+            badge={
+              dashboard.low_stock_parts_count > 0
+                ? { text: "Low stock", alert: true }
+                : { text: "Stocked", alert: false }
+            }
+            subtext="Active parts at or below threshold"
+          />
+        </Link>
       </div>
 
       {/* Critical Banner if any vehicle is Critical */}

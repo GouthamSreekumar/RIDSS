@@ -7,10 +7,13 @@
 import {
   Activity,
   Bell,
+  CalendarDays,
   Car,
   ChevronRight,
+  ClipboardList,
   LayoutDashboard,
   LogOut,
+  Package,
   Wrench,
 } from "lucide-react";
 import Link from "next/link";
@@ -24,6 +27,9 @@ const NAV_ITEMS = [
   { href: "/mechanic", label: "Dashboard", icon: LayoutDashboard, exact: true },
   { href: "/mechanic/vehicles", label: "Garage Fleet", icon: Car, exact: false },
   { href: "/mechanic/maintenance", label: "Maintenance", icon: Wrench, exact: false },
+  { href: "/mechanic/calendar", label: "Calendar", icon: CalendarDays, exact: false },
+  { href: "/mechanic/templates", label: "Templates", icon: ClipboardList, exact: false },
+  { href: "/mechanic/spare-parts", label: "Spare parts", icon: Package, exact: false },
   { href: "/mechanic/notifications", label: "Notifications", icon: Bell, exact: false },
 ];
 
