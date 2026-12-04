@@ -23,7 +23,7 @@ import {
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
-import { formatLocalDatetimeInput } from "@/lib/dates";
+import { formatLocalDatetimeInput, parsePlainDate, todayLocalDateString } from "@/lib/dates";
 import { ForbiddenAccessCard } from "@/components/auth/ForbiddenAccessCard";
 import {
   FormField,
@@ -384,9 +384,12 @@ export default function MechanicCalendarPage() {
   const racesByDay = useMemo(() => {
     const map = new Map<string, string[]>();
     for (const r of calendarData?.race_events ?? []) {
-      const arr = map.get(r.event_date) ?? [];
+      const parsed = parsePlainDate(r.event_date) ?? new Date(r.event_date);
+      if (Number.isNaN(parsed.getTime())) continue;
+      const key = todayLocalDateString(parsed);
+      const arr = map.get(key) ?? [];
       arr.push(r.race_name);
-      map.set(r.event_date, arr);
+      map.set(key, arr);
     }
     return map;
   }, [calendarData]);

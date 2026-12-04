@@ -222,6 +222,8 @@ async def test_calendar_filters_overdue_short_parts_races_and_reschedule(tmp_pat
                     assert body["summary"]["overdue_count"] == 1
                     assert body["summary"]["short_parts_count"] == 1
                     assert [r["race_name"] for r in body["race_events"]] == ["Abu Dhabi Grand Prix"]
+                    race_ev_date = body["race_events"][0]["event_date"]
+                    assert "T" in race_ev_date and race_ev_date.endswith("Z")
 
                     ids = [i["maintenance_id"] for i in body["items"]]
                     assert "m-team-b" not in ids

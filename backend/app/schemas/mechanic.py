@@ -644,7 +644,7 @@ class MaintenanceCalendarItem(MaintenanceResponse):
 
 class CalendarRaceMarker(BaseModel):
     race_name: str
-    event_date: str  # YYYY-MM-DD
+    event_date: str  # Full UTC ISO-8601 timestamp with trailing 'Z'
     location: Optional[str] = None
     round_number: Optional[int] = None
 

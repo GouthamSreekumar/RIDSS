@@ -253,11 +253,11 @@ async def get_mechanic_calendar(
             .order_by(Race.race_date.asc())
         )
         for r in race_res.scalars().all():
-            r_dt = _ensure_utc(r.race_date)
+            r_dt = _ensure_utc(r.race_date).astimezone(timezone.utc)
             race_markers.append(
                 CalendarRaceMarker(
                     race_name=r.race_name,
-                    event_date=r_dt.date().isoformat(),
+                    event_date=r_dt.isoformat().replace("+00:00", "Z"),
                 )
             )
     except Exception:
