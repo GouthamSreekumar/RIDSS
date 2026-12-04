@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
+import { formatLocalDatetimeInput } from "@/lib/dates";
 import {
   FormField,
   PitSelectInput,
@@ -80,7 +81,7 @@ export function ScheduleMaintenanceModal({
       vehicle_id: defaultVehicleId || "",
       component_id: defaultComponentId || "",
       maintenance_date:
-        defaultDateStr || new Date(Date.now() + 86400000).toISOString().slice(0, 16),
+        defaultDateStr || formatLocalDatetimeInput(new Date(Date.now() + 86400000)),
       description: defaultDescription || "",
       log_as_completed: false,
     },

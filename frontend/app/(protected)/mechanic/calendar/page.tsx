@@ -23,6 +23,7 @@ import {
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
+import { formatLocalDatetimeInput } from "@/lib/dates";
 import { ForbiddenAccessCard } from "@/components/auth/ForbiddenAccessCard";
 import {
   FormField,
@@ -442,7 +443,7 @@ export default function MechanicCalendarPage() {
           data-testid="calendar-schedule-btn"
           onClick={() =>
             setScheduleDefaultDate(
-              new Date(Date.now() + 86400000).toISOString().slice(0, 16)
+              formatLocalDatetimeInput(new Date(Date.now() + 86400000))
             )
           }
           className="flex items-center gap-2 border border-ferrari-red bg-ferrari-red px-4 py-2 text-xs font-mono font-semibold text-white hover:bg-ferrari-red/90 transition-colors"
@@ -760,7 +761,7 @@ export default function MechanicCalendarPage() {
                     type="button"
                     onClick={() =>
                       setScheduleDefaultDate(
-                        new Date(Date.now() + 86400000).toISOString().slice(0, 16)
+                        formatLocalDatetimeInput(new Date(Date.now() + 86400000))
                       )
                     }
                     className="border border-ferrari-red bg-ferrari-red px-4 py-2 text-xs font-mono font-semibold text-white hover:bg-ferrari-red/90"
