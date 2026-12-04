@@ -142,6 +142,24 @@ def generate_track_map_image(
     return buf.getvalue()
 
 
+def format_note_timestamp_utc(raw_dt: object) -> str:
+    """Format a lap note timestamp in explicit UTC for PDF export."""
+    if not raw_dt:
+        return ""
+    try:
+        if isinstance(raw_dt, datetime):
+            dt_val = raw_dt
+        else:
+            dt_val = datetime.fromisoformat(str(raw_dt).replace("Z", "+00:00"))
+        if dt_val.tzinfo is None:
+            dt_val = dt_val.replace(tzinfo=timezone.utc)
+        else:
+            dt_val = dt_val.astimezone(timezone.utc)
+        return f"{dt_val.strftime('%b %d, %H:%M')} UTC"
+    except Exception:
+        return str(raw_dt)
+
+
 def export_lap_telemetry_pdf(
     session_name: str,
     circuit_name: str,
@@ -273,13 +291,7 @@ def export_lap_telemetry_pdf(
     if notes:
         for n in notes:
             author = n.get("author_name") or "Race Engineer"
-            dt_str = n.get("created_at") or ""
-            if dt_str:
-                try:
-                    dt_val = datetime.fromisoformat(str(dt_str).replace("Z", "+00:00"))
-                    dt_str = dt_val.strftime("%b %d, %H:%M")
-                except Exception:
-                    pass
+            dt_str = format_note_timestamp_utc(n.get("created_at"))
             content_text = n.get("content", "")
             notes_elements.append(
                 Paragraph(f"<b>{author}</b> <font color='#64748b'>({dt_str})</font>", note_header_style)
