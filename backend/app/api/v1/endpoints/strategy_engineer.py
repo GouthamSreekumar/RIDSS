@@ -56,7 +56,7 @@ from app.services.strategy_analysis import (
     get_fuel_effect_seconds_per_lap,
     summarize_historical_cross_season,
 )
-from app.services.telemetry_provider import telemetry_provider
+from app.services.telemetry_provider import parse_event_datetime_utc, telemetry_provider
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/strategy-engineer", tags=["strategy-engineer"])
@@ -81,22 +81,16 @@ def _current_season() -> int:
 
 def _is_upcoming(event_date_str: Optional[str]) -> bool:
     """
-    Returns True if `event_date_str` is today or in the future (UTC).
-    Reuses the same date-comparison logic as the Team Manager Race Calendar.
+    Returns True if `event_date_str` is today or in the future (UTC calendar date).
+    Reuses shared `parse_event_datetime_utc` so tz-naive EventDate fallbacks
+    (treated as UTC midnight) and non-UTC session offsets stay consistent with
+    `race_engineer.py` (`ev_dt.date() < today_utc`).
     """
-    if not event_date_str:
+    dt_utc = parse_event_datetime_utc(event_date_str)
+    if dt_utc is None:
         return False
-    try:
-        dt = pd.to_datetime(event_date_str)
-        if dt.tz is None:
-            dt = dt.tz_localize("UTC")
-        else:
-            dt = dt.tz_convert("UTC")
-        now_utc = datetime.now(timezone.utc)
-        # "today or later": compare date portion only to avoid timezone edge-cases at midnight
-        return dt.date() >= now_utc.date()
-    except Exception:
-        return False
+    now_utc = datetime.now(timezone.utc)
+    return dt_utc.date() >= now_utc.date()
 
 
 async def _get_upcoming_events_list(season: int) -> List[Dict[str, Any]]:

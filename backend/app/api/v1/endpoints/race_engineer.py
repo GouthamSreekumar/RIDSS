@@ -47,7 +47,7 @@ from app.services.race_telemetry import (
     get_team_driver_codes,
 )
 from app.services.telemetry_export import export_lap_telemetry_pdf, generate_telemetry_chart_image
-from app.services.telemetry_provider import telemetry_provider
+from app.services.telemetry_provider import parse_event_datetime_utc, telemetry_provider
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/race-engineer", tags=["race-engineer"])
@@ -119,13 +119,9 @@ async def get_race_engineer_dashboard(
         ev_date_str = ev.get("event_date")
         if not ev_date_str:
             continue
-        try:
-            import pandas as pd
-            ev_dt = pd.to_datetime(ev_date_str)
-            if ev_dt.date() < today_utc:
-                completed_events.append(ev)
-        except Exception:
-            pass
+        ev_dt = parse_event_datetime_utc(ev_date_str)
+        if ev_dt is not None and ev_dt.date() < today_utc:
+            completed_events.append(ev)
 
     candidate_events = list(reversed(completed_events)) if completed_events else list(reversed(events))
     circuit_name = "Bahrain"

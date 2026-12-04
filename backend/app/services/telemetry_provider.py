@@ -44,6 +44,32 @@ from app.services.cache import (
 logger = logging.getLogger(__name__)
 
 
+def parse_event_datetime_utc(raw_val: Any) -> Optional[datetime]:
+    """
+    Normalize a FastF1 Session5DateUtc / Session5Date / EventDate value to a
+    timezone-aware UTC datetime.
+
+    - `Session5DateUtc` is already UTC (sometimes returned tz-naive by FastF1).
+    - `Session5Date` may include a track local UTC offset and is converted to UTC.
+    - The `EventDate` fallback is date-only (`YYYY-MM-DD 00:00:00` tz-naive),
+      which is explicitly treated as UTC midnight (`00:00:00Z`) because no
+      session clock time is available.
+    """
+    if raw_val is None:
+        return None
+    try:
+        ts = pd.to_datetime(raw_val)
+        if pd.isna(ts):
+            return None
+        if ts.tzinfo is None:
+            ts = ts.tz_localize("UTC")
+        else:
+            ts = ts.tz_convert("UTC")
+        return ts.to_pydatetime()
+    except Exception:
+        return None
+
+
 class FastF1EventMismatchError(RuntimeError):
     """Raised when FastF1 fuzzy-matches or resolves a different round/event than requested."""
 
@@ -515,13 +541,16 @@ class FastF1TelemetryProvider(AbstractRaceTelemetryProvider):
                     logger.info("Excluding testing event from race calendar: %s (Round %s)", event_name, round_num)
                     continue
 
-                # Determine best session/event date (prefer Session5DateUtc for race day, fall back to EventDate)
+                # Determine best session/event date (prefer Session5DateUtc, then Session5Date
+                # converted to UTC; tz-naive EventDate fallback is treated as UTC midnight 00:00:00Z).
                 event_date = None
                 for col in ["Session5DateUtc", "Session5Date", "EventDate"]:
                     val = row.get(col)
                     if pd.notna(val):
-                        event_date = str(val)
-                        break
+                        parsed_utc = parse_event_datetime_utc(val)
+                        if parsed_utc is not None:
+                            event_date = parsed_utc.isoformat().replace("+00:00", "Z")
+                            break
 
                 events.append(
                     {
@@ -706,15 +735,11 @@ class FastF1TelemetryProvider(AbstractRaceTelemetryProvider):
             ev_date_str = ev.get("event_date")
             is_past = False
             if ev_date_str:
-                try:
-                    dt_val = pd.to_datetime(ev_date_str)
-                    if dt_val.tz is None:
-                        dt_val = dt_val.tz_localize("UTC")
-                    else:
-                        dt_val = dt_val.tz_convert("UTC")
+                dt_val = parse_event_datetime_utc(ev_date_str)
+                if dt_val is not None:
                     is_past = dt_val < now_utc
-                except Exception as e:
-                    logger.warning("Could not parse date '%s' for event '%s': %s", ev_date_str, ev.get("event_name"), e)
+                else:
+                    logger.warning("Could not parse date '%s' for event '%s'", ev_date_str, ev.get("event_name"))
                     is_past = False
             ev["_is_completed"] = is_past
             round_num = ev.get("round_number")
