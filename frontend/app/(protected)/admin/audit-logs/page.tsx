@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 import { Activity, AlertCircle, AlertTriangle, Calendar, ChevronRight, Clock, Download, Filter, Search } from "lucide-react";
 import { useState } from "react";
 import { exportAuditLogsCsv, fetchAuditLogs, type AuditLog } from "@/features/admin/api/adminApi";
+import { localDayBoundsISO, parsePlainDate, todayLocalDateString } from "@/lib/dates";
 
 const ACTION_COLOR: Record<string, string> = {
   USER_CREATE:              "text-success-green bg-success-green/10 ring-success-green/20",
@@ -89,14 +90,6 @@ function DetailsPanel({ log }: { log: AuditLog | null }) {
   );
 }
 
-function getTodayString() {
-  const d = new Date();
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
 // ── Page ───────────────────────────────────────────────────────────────────────
 
 
@@ -107,7 +100,7 @@ export default function AuditLogsPage() {
 
   // Date filter state
   const [dateMode, setDateMode] = useState<"all" | "single" | "range">("all");
-  const [singleDate, setSingleDate] = useState<string>(getTodayString());
+  const [singleDate, setSingleDate] = useState<string>(() => todayLocalDateString());
   const [dateFrom, setDateFrom] = useState<string>("");
   const [dateTo, setDateTo] = useState<string>("");
 
@@ -115,9 +108,19 @@ export default function AuditLogsPage() {
   const [exporting, setExporting] = useState(false);
   const [exportingToday, setExportingToday] = useState(false);
 
-  // Compute active date bounds for query/export
-  const activeDateFrom = dateMode === "single" ? singleDate : dateMode === "range" ? dateFrom : undefined;
-  const activeDateTo = dateMode === "single" ? singleDate : dateMode === "range" ? dateTo : undefined;
+  // Compute active date bounds for query/export using explicit local-day ISO bounds
+  const activeDateFrom =
+    dateMode === "single" && parsePlainDate(singleDate)
+      ? localDayBoundsISO(singleDate).startIso
+      : dateMode === "range" && parsePlainDate(dateFrom)
+      ? localDayBoundsISO(dateFrom).startIso
+      : undefined;
+  const activeDateTo =
+    dateMode === "single" && parsePlainDate(singleDate)
+      ? localDayBoundsISO(singleDate).endIso
+      : dateMode === "range" && parsePlainDate(dateTo)
+      ? localDayBoundsISO(dateTo).endIso
+      : undefined;
 
   const { data: logs = [], isLoading, isError } = useQuery({
     queryKey: ["admin-audit-logs", actionFilter, entityFilter, activeDateFrom, activeDateTo],
@@ -134,12 +137,20 @@ export default function AuditLogsPage() {
   const handleExportCsv = async () => {
     setExporting(true);
     try {
+      const localToday = todayLocalDateString();
+      const filename =
+        dateMode === "single" && singleDate
+          ? `ridss_audit_logs_${singleDate}.csv`
+          : dateMode === "range" && (dateFrom || dateTo)
+          ? `ridss_audit_logs_${dateFrom || "start"}_to_${dateTo || localToday}.csv`
+          : `ridss_audit_logs_${localToday}.csv`;
       await exportAuditLogsCsv({
         action: actionFilter || undefined,
         entity_type: entityFilter || undefined,
         search: search || undefined,
         date_from: activeDateFrom || undefined,
         date_to: activeDateTo || undefined,
+        filename,
       });
     } catch (e) {
       console.error("Failed to export audit logs CSV:", e);
@@ -151,13 +162,15 @@ export default function AuditLogsPage() {
   const handleExportToday = async () => {
     setExportingToday(true);
     try {
-      const todayStr = getTodayString();
+      const todayStr = todayLocalDateString();
+      const { startIso, endIso } = localDayBoundsISO(todayStr);
       await exportAuditLogsCsv({
         action: actionFilter || undefined,
         entity_type: entityFilter || undefined,
         search: search || undefined,
-        date_from: todayStr,
-        date_to: todayStr,
+        date_from: startIso,
+        date_to: endIso,
+        filename: `ridss_audit_logs_${todayStr}.csv`,
       });
     } catch (e) {
       console.error("Failed to export today's audit logs CSV:", e);
@@ -192,6 +205,7 @@ export default function AuditLogsPage() {
         <div className="flex items-center gap-2">
           {/* Quick single-day action button */}
           <button
+            data-testid="audit-export-today-btn"
             onClick={handleExportToday}
             disabled={exportingToday}
             className="flex items-center gap-2 rounded-lg border border-slate-700 bg-graphite-800 px-3.5 py-2.5 text-sm font-semibold text-slate-200 hover:border-slate-500 hover:text-white transition-all disabled:opacity-50"
@@ -201,6 +215,7 @@ export default function AuditLogsPage() {
             {exportingToday ? "Exporting Today…" : "Export Today"}
           </button>
           <button
+            data-testid="audit-export-csv-btn"
             onClick={handleExportCsv}
             disabled={exporting}
             className="flex items-center gap-2 rounded-lg bg-ferrari-red px-4 py-2.5 text-sm font-semibold text-white hover:bg-ferrari-red/90 transition-all disabled:opacity-50"
@@ -242,6 +257,7 @@ export default function AuditLogsPage() {
 
         {/* Date Filter Selector */}
         <select
+          data-testid="audit-date-mode"
           className="rounded-lg border border-slate-700 bg-graphite-800 px-3 py-2 text-sm text-slate-300 focus:outline-none focus:ring-2 focus:ring-ferrari-red transition-all font-medium"
           value={dateMode}
           onChange={e => setDateMode(e.target.value as "all" | "single" | "range")}
@@ -257,6 +273,7 @@ export default function AuditLogsPage() {
             <Calendar size={13} className="text-slate-500 shrink-0" />
             <span className="text-slate-400 font-medium">Date:</span>
             <input
+              data-testid="audit-single-date"
               type="date"
               value={singleDate}
               onChange={e => setSingleDate(e.target.value)}

@@ -22,6 +22,11 @@ from datetime import datetime, time, timezone
 
 
 def _parse_date_bound(val: str, end_of_day: bool = False) -> Optional[datetime]:
+    """
+    Parse date_from/date_to bounds.
+    - Explicit ISO-8601 datetimes (recommended, e.g. client-computed local day bounds) are preserved in UTC.
+    - Bare YYYY-MM-DD fallback strings are intentionally interpreted as UTC midnight (00:00:00Z .. 23:59:59.999999Z).
+    """
     if not val:
         return None
     try:
@@ -35,9 +40,18 @@ def _parse_date_bound(val: str, end_of_day: bool = False) -> Optional[datetime]:
         dt = datetime.fromisoformat(val_str.replace("Z", "+00:00"))
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=timezone.utc)
-        return dt
+        return dt.astimezone(timezone.utc)
     except Exception:
         return None
+
+
+def _format_utc_iso_z(dt: datetime) -> str:
+    """Serialize any datetime as UTC ISO-8601 with trailing 'Z'."""
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    else:
+        dt = dt.astimezone(timezone.utc)
+    return dt.isoformat().replace("+00:00", "Z")
 
 
 def _build_audit_log_query(
@@ -168,7 +182,7 @@ async def export_audit_logs_csv(
     for log in logs:
         writer.writerow([
             log.log_id,
-            log.created_at.isoformat(),
+            _format_utc_iso_z(log.created_at),
             log.user_id or "",
             log.user.email if log.user else "",
             log.action,

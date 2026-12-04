@@ -3,6 +3,7 @@
  * All calls use the shared apiClient (withCredentials + CSRF interceptor).
  */
 import apiClient from "@/lib/axios";
+import { todayLocalDateString } from "@/lib/dates";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -233,17 +234,17 @@ export const fetchAuditLogs = async (params?: {
 
 export const exportAuditLogsCsv = async (params?: {
   action?: string; entity_type?: string; user_id?: string; search?: string;
-  date_from?: string; date_to?: string;
+  date_from?: string; date_to?: string; filename?: string;
 }): Promise<void> => {
-
+  const { filename, ...queryParams } = params ?? {};
   const response = await apiClient.get("/api/v1/audit-logs/export", {
-    params,
+    params: queryParams,
     responseType: "blob",
   });
   const url = window.URL.createObjectURL(new Blob([response.data], { type: "text/csv" }));
   const link = document.createElement("a");
   link.href = url;
-  link.setAttribute("download", "ridss_audit_logs.csv");
+  link.setAttribute("download", filename || `ridss_audit_logs_${todayLocalDateString()}.csv`);
   document.body.appendChild(link);
   link.click();
   link.remove();
