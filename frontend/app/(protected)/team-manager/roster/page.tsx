@@ -19,6 +19,8 @@ import {
   X,
 } from "lucide-react";
 import { useState } from "react";
+import { parsePlainDate, todayLocalDateString } from "@/lib/dates";
+import { extractApiError } from "@/lib/validation";
 import {
   useAssignDriver,
   useTeamDrivers,
@@ -37,8 +39,8 @@ function formatTenure(teamSince?: string | null): { dateStr: string; text: strin
     return { dateStr: "Not set", text: "No tenure recorded" };
   }
   try {
-    const joinedDate = new Date(teamSince);
-    if (isNaN(joinedDate.getTime())) {
+    const joinedDate = parsePlainDate(teamSince);
+    if (!joinedDate) {
       return { dateStr: teamSince, text: `On team since ${teamSince}` };
     }
     const formattedDate = joinedDate.toLocaleDateString("en-US", {
@@ -336,6 +338,10 @@ function EditDriverTenureModal({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (teamSince && (!parsePlainDate(teamSince) || teamSince > todayLocalDateString())) {
+      setErr("Team join date cannot be in the future.");
+      return;
+    }
     if (driverNumber < 1 || driverNumber > 99) {
       setErr("Driver number must be between 1 and 99.");
       return;
@@ -360,8 +366,8 @@ function EditDriverTenureModal({
         onSuccess: () => {
           onClose();
         },
-        onError: (error: any) => {
-          setErr(error.response?.data?.detail ?? "Failed to update driver contract / tenure details.");
+        onError: (error: unknown) => {
+          setErr(extractApiError(error, "Failed to update driver contract / tenure details.").message);
         },
       }
     );
@@ -412,6 +418,7 @@ function EditDriverTenureModal({
             </div>
             <input
               type="date"
+              data-testid="driver-tenure-date-input"
               className={inputCls}
               value={teamSince}
               onChange={(e) => setTeamSince(e.target.value)}
@@ -510,6 +517,14 @@ function BulkTenureModal({
 
   const handleSaveAll = async (e: React.FormEvent) => {
     e.preventDefault();
+    const todayStr = todayLocalDateString();
+    for (const d of drivers) {
+      const candidate = dates[d.driver_id]?.trim();
+      if (candidate && (!parsePlainDate(candidate) || candidate > todayStr)) {
+        setErr("Team join date cannot be in the future.");
+        return;
+      }
+    }
     setSaving(true);
     setErr("");
 
@@ -529,8 +544,8 @@ function BulkTenureModal({
 
       await Promise.all(promises);
       onClose();
-    } catch (error: any) {
-      setErr(error.response?.data?.detail ?? "Failed to update tenure dates.");
+    } catch (error: unknown) {
+      setErr(extractApiError(error, "Failed to update tenure dates.").message);
     } finally {
       setSaving(false);
     }

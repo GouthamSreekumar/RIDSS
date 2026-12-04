@@ -14,6 +14,8 @@ import {
   X,
 } from "lucide-react";
 import { useState } from "react";
+import { parsePlainDate, todayLocalDateString } from "@/lib/dates";
+import { extractApiError } from "@/lib/validation";
 import {
   useTeamStaff,
   useUpdateTeamStaffMember,
@@ -27,8 +29,8 @@ function formatTenure(teamSince?: string | null): { dateStr: string; text: strin
     return { dateStr: "Not set", text: "No tenure recorded" };
   }
   try {
-    const joinedDate = new Date(teamSince);
-    if (isNaN(joinedDate.getTime())) {
+    const joinedDate = parsePlainDate(teamSince);
+    if (!joinedDate) {
       return { dateStr: teamSince, text: `On team since ${teamSince}` };
     }
     const formattedDate = joinedDate.toLocaleDateString("en-US", {
@@ -95,7 +97,7 @@ function EditStaffTenureModal({
   const NAME_REGEX = /^[A-Za-z\s'-]+$/;
   const isNameFormatValid = fullName.trim().length === 0 || NAME_REGEX.test(fullName.trim());
   const isNameValid = fullName.trim().length >= 2 && NAME_REGEX.test(fullName.trim());
-  const isDateValid = !teamSince || new Date(teamSince) <= new Date();
+  const isDateValid = !teamSince || (Boolean(parsePlainDate(teamSince)) && teamSince <= todayLocalDateString());
 
   const updateMutation = useUpdateTeamStaffMember();
 
@@ -128,8 +130,8 @@ function EditStaffTenureModal({
         onSuccess: () => {
           onClose();
         },
-        onError: (error: any) => {
-          setErr(error.response?.data?.detail ?? "Failed to update staff member details.");
+        onError: (error: unknown) => {
+          setErr(extractApiError(error, "Failed to update staff member details.").message);
         },
       }
     );
@@ -227,6 +229,7 @@ function EditStaffTenureModal({
             </div>
             <input
               type="date"
+              data-testid="staff-tenure-date-input"
               className={`w-full border bg-slate-900 px-3 py-2 text-xs text-slate-100 font-mono focus:outline-none transition-colors ${
                 !isDateValid
                   ? "border-amber-500 bg-amber-950/20"
@@ -308,6 +311,14 @@ function BulkStaffTenureModal({
 
   const handleSaveAll = async (e: React.FormEvent) => {
     e.preventDefault();
+    const todayStr = todayLocalDateString();
+    for (const s of staffList) {
+      const candidate = dates[s.user_id]?.trim();
+      if (candidate && (!parsePlainDate(candidate) || candidate > todayStr)) {
+        setErr("Team join date cannot be in the future.");
+        return;
+      }
+    }
     setSaving(true);
     setErr("");
 
@@ -327,8 +338,8 @@ function BulkStaffTenureModal({
 
       await Promise.all(promises);
       onClose();
-    } catch (error: any) {
-      setErr(error.response?.data?.detail ?? "Failed to update staff tenure dates.");
+    } catch (error: unknown) {
+      setErr(extractApiError(error, "Failed to update staff tenure dates.").message);
     } finally {
       setSaving(false);
     }

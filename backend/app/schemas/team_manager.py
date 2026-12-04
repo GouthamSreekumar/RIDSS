@@ -1,9 +1,24 @@
 """
 Pydantic schemas for Team Manager module endpoints.
 """
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+
+def _validate_team_since_not_future(v: Optional[date]) -> Optional[date]:
+    """
+    Validate that a plain calendar `team_since` date is not in the future.
+    Uses UTC date + 1 day tolerance so a browser in any valid timezone up to
+    UTC+14 submitting its local 'today' date is accepted cleanly, while
+    unambiguously future dates (>= UTC today + 2 days) are rejected.
+    """
+    if v is None:
+        return None
+    max_allowed = datetime.now(timezone.utc).date() + timedelta(days=1)
+    if v > max_allowed:
+        raise ValueError("Team join date cannot be in the future.")
+    return v
 
 
 class AssignmentCreate(BaseModel):
@@ -29,6 +44,11 @@ class DriverUpdateSchema(BaseModel):
     nationality: Optional[str] = Field(None, pattern=r"^[A-Za-z\s'-]*$")
     team_since: Optional[date] = None
     is_active: Optional[bool] = None
+
+    @field_validator("team_since")
+    @classmethod
+    def check_team_since(cls, v: Optional[date]) -> Optional[date]:
+        return _validate_team_since_not_future(v)
 
 
 class VehicleSummary(BaseModel):
@@ -255,4 +275,9 @@ class StaffUpdateSchema(BaseModel):
     team_since: Optional[date] = None
     full_name: Optional[str] = Field(None, min_length=2, max_length=100, pattern=r"^[A-Za-z\s'-]+$")
     status: Optional[str] = None
+
+    @field_validator("team_since")
+    @classmethod
+    def check_team_since(cls, v: Optional[date]) -> Optional[date]:
+        return _validate_team_since_not_future(v)
 
