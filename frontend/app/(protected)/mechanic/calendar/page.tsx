@@ -57,14 +57,14 @@ function toLocalIsoDateKey(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
-function toUtcDateRangeForMonth(year: number, monthIndex: number) {
-  const firstOfMonth = new Date(year, monthIndex, 1);
+function toLocalCalendarRangeForMonth(year: number, monthIndex: number) {
+  const firstOfMonth = new Date(year, monthIndex, 1, 0, 0, 0, 0);
   // Monday=0 .. Sunday=6
   const leadDays = (firstOfMonth.getDay() + 6) % 7;
-  const gridStart = new Date(year, monthIndex, 1 - leadDays);
-  const lastOfMonth = new Date(year, monthIndex + 1, 0);
+  const gridStart = new Date(year, monthIndex, 1 - leadDays, 0, 0, 0, 0);
+  const lastOfMonth = new Date(year, monthIndex + 1, 0, 0, 0, 0, 0);
   const trailDays = 6 - ((lastOfMonth.getDay() + 6) % 7);
-  const gridEnd = new Date(year, monthIndex + 1, trailDays);
+  const gridEnd = new Date(year, monthIndex + 1, trailDays, 23, 59, 59, 999);
 
   const days: Date[] = [];
   const cursor = new Date(gridStart);
@@ -75,8 +75,8 @@ function toUtcDateRangeForMonth(year: number, monthIndex: number) {
 
   return {
     days,
-    startStr: toLocalIsoDateKey(gridStart),
-    endStr: toLocalIsoDateKey(gridEnd),
+    startStr: gridStart.toISOString(),
+    endStr: gridEnd.toISOString(),
     monthLabel: firstOfMonth.toLocaleString("en-US", {
       month: "long",
       year: "numeric",
@@ -351,7 +351,7 @@ export default function MechanicCalendarPage() {
   const [selectedEvent, setSelectedEvent] = useState<MaintenanceCalendarItem | null>(null);
 
   const monthData = useMemo(
-    () => toUtcDateRangeForMonth(cursorYear, cursorMonth),
+    () => toLocalCalendarRangeForMonth(cursorYear, cursorMonth),
     [cursorYear, cursorMonth]
   );
 
